@@ -1,198 +1,165 @@
-// Speed test for the theme park game: walk about, ride the coaster, measure the Xbox.
+// Puts it all together: the picture, the cameras, joining in, the main loop, and the speed test.
 import * as THREE from '../lib/three.module.js';
-import { buildWorld } from './world.js';
-import { buildCoaster } from './coaster.js';
-import { buildGuests, Builder } from './people.js';
+import { ITEMS } from './data.js';
+import { Park, money } from './sim.js';
+import { View, pairOf } from './view.js';
+import { newFrame } from './rails.js';
+import { whole } from './models.js';
+import { devices, idle, buzz } from './input.js';
+import { store, savePark, sendPark, bringPark } from './save.js';
+import { sound } from './sound.js';
+import { Player } from './play.js';
+import { UI, pics } from './ui.js';
+import { demoPark, crowd } from './demo.js';
 
-const $ = id => document.getElementById(id);
-const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { } } };
+const $ = id => document.getElementById(id), V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-// ---------- 3D setup ----------
-const canvas = $('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-const gl = renderer.getContext();
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
-renderer.setScissorTest(true);
-const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xcdeeff, 110, 330);
-scene.add(new THREE.HemisphereLight(0xe6f6ff, 0x8fbf6a, 1.9));
-const sun = new THREE.DirectionalLight(0xfff0d2, 2.7); sun.position.set(-55, 90, 50); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -85, right: 85, top: 85, bottom: -85, near: 10, far: 230 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06; scene.add(sun);
+// ---------- Picture ----------
+const canvas = $('view'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }), gl = renderer.getContext();
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.info.autoReset = false; renderer.setPixelRatio(1);
+const LEVELS = [1, 0.9, 0.8, 0.7]; let W = 0, H = 0, level = 0;
+function resize() { const vw = innerWidth, vh = innerHeight; H = Math.max(360, Math.round(Math.min(1080, vh * Math.min(devicePixelRatio || 1, 2)) * LEVELS[level])); W = Math.max(320, Math.round(H * vw / Math.max(1, vh))); renderer.setSize(W, H, false); }
+(function photos() { // menu pictures, taken with the same models as the game
+  const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 4 / 3, 0.1, 400), mat = new THREE.MeshLambertMaterial({ vertexColors: true }), sun = new THREE.DirectionalLight(0xfff0d2, 2.6); s.background = new THREE.Color(0xd9f0ff); sun.position.set(-3, 6, 5); s.add(sun, new THREE.HemisphereLight(0xffffff, 0xa8d08a, 1.9)); renderer.setSize(240, 180, false); renderer.setScissorTest(false); renderer.setViewport(0, 0, 240, 180);
+  for (const k in ITEMS) { const g = whole(k), m = new THREE.Mesh(g, mat); g.computeBoundingSphere(); const c = g.boundingSphere.center, r = g.boundingSphere.radius * (k === 'drop' ? 0.55 : 1); if (k === 'drop') c.y *= 1.35; s.add(m); cam.position.set(c.x + r * 1.9, c.y + r * 1.5, c.z + r * 3.4); cam.lookAt(c); renderer.render(s, cam); pics[k] = canvas.toDataURL('image/jpeg', 0.85); s.remove(m); } mat.dispose();
+})();
+renderer.setScissorTest(true); addEventListener('resize', resize); resize();
+const scene = new THREE.Scene(), view = new View(scene), fr = newFrame(), fr2 = newFrame();
 
-const world = buildWorld(scene), track = buildCoaster(); scene.add(track.group); world.plantTrees(track);
-const guests = buildGuests(scene), players = [new Builder(scene, 0), new Builder(scene, 1)];
-const cams = [new THREE.PerspectiveCamera(38, 1, 0.3, 600), new THREE.PerspectiveCamera(38, 1, 0.3, 600)];
+// ---------- The game ----------
+const G = {
+  p: null, view, sound, players: [], scene: 'title', paused: false, time: 0, test: null, savedO: null, saveT: 0, savedAt: 0, whee: 0,
+  toast(t, k) { this.ui.toast(t, k); },
+  pause(v) { this.paused = v; this.toast(v ? 'The clock has stopped. You can still build' : 'The clock is going again', 'info'); },
+  saved() { return this.savedO; },
+  save(loud) { if (this.scene !== 'play' || this.test || this.p.closed) return; const ok = savePark(this.p); this.savedAt = ok ? performance.now() : 0; this.saveT = 0; if (loud || !ok) this.toast(ok ? 'Saved' : 'Could not save on this Xbox profile', ok ? 'good' : 'bad'); },
+  begin(o, snaps) { let p; try { p = o ? Park.load(o) : new Park(Math.random() * 1e9 | 0); if (snaps) p.snaps = snaps; } catch (e) { this.toast('That park could not be opened', 'bad'); return; } this.p = p; view.setPark(p); for (const q of this.players) q.fresh(); this.scene = 'play'; this.paused = false; this.ui.middle(null); this.ui.toasts.length = 0; for (const c of cams) c.fresh = true; this.save(); if (!o) { this.toast('Welcome to your new park! Press X to build your first ride', 'goal'); } },
+  toTitle() { this.save(); this.calm(); this.scene = 'title'; this.savedO = store.json('save'); this.ui.middle('start'); },
+  calm() { for (const q of this.players) { q.off(); q.panel = null; q.mode = 'walk'; q.y = 0; } },
+  async sendPark() { this.save(); this.ui.middle('busy', { text: 'Sending your park…' }); let code = ''; try { code = await sendPark(JSON.stringify(this.p.save())); } catch (e) { } this.ui.middle('sent', { code }); },
+  async bring(code) { let msg = 'No park was found for that code. Check each letter.'; try { const raw = await bringPark(code); if (raw) { const o = JSON.parse(raw); Park.load(o); this.begin(o); return; } } catch (e) { msg = 'That did not work. Check the internet and try again.'; } this.ui.middle('code', { code: '', msg }); },
+  startTest() { startTest(); },
+};
+G.ui = new UI(G); G.players = [new Player(G, 0), new Player(G, 1)];
+G.players.forEach((q, i) => { const l = store.json('look' + i); if (l) { Object.assign(q.look, l); try { view.builders[i].dress(q.look); } catch (e) { } } }); { const s = store.json('sound'); if (s) sound.set(s[0], s[1]); }
+G.savedO = store.json('save'); function backdrop() { try { return G.savedO ? Park.load(G.savedO) : demoPark(220); } catch (e) { G.savedO = null; return demoPark(220); } }
 
-let W = 0, H = 0, sharp = 1080;
-function resize() {
-  const vw = innerWidth, vh = innerHeight, h = Math.min(sharp, sharp > 1080 ? sharp : Math.round(vh * Math.min(devicePixelRatio || 1, 2)));
-  H = Math.max(360, h); W = Math.round(H * vw / vh);
-  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
-}
-addEventListener('resize', resize); resize();
-
-// ---------- Controls ----------
-const keys = {}, KEYMAP = [{ l: 'KeyA', r: 'KeyD', u: 'KeyW', d: 'KeyS', A: 'Space', X: 'KeyE', B: 'ShiftLeft', Y: 'KeyQ' }, { l: 'ArrowLeft', r: 'ArrowRight', u: 'ArrowUp', d: 'ArrowDown', A: 'KeyK', X: 'KeyL', B: 'KeyJ', Y: 'KeyO' }];
-addEventListener('keydown', e => { if (window.__locked) return; keys[e.code] = true; if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); });
-addEventListener('keyup', e => { keys[e.code] = false; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-try { navigator.gamepadInputEmulation = 'gamepad'; } catch (e) { }
-const owner = [null, null]; // which device drives each player: 'k0', 'k1', 'p0'..'p3'
-const prev = {};
-function devices() {
-  const out = [];
-  KEYMAP.forEach((m, i) => out.push({ id: 'k' + i, x: (keys[m.r] ? 1 : 0) - (keys[m.l] ? 1 : 0), y: (keys[m.d] ? 1 : 0) - (keys[m.u] ? 1 : 0), A: !!keys[m.A], B: !!keys[m.B], X: !!keys[m.X], Y: !!keys[m.Y] }));
-  let pads = []; try { pads = navigator.getGamepads(); } catch (e) { }
-  for (const p of pads) {
-    if (!p || !p.connected) continue;
-    const b = i => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5));
-    let x = p.axes[0] || 0, y = p.axes[1] || 0; if (Math.hypot(x, y) < 0.25) x = y = 0;
-    if (b(12) || b(13) || b(14) || b(15)) { x = b(15) - b(14); y = b(13) - b(12); }
-    out.push({ id: 'p' + p.index, pad: p, x, y, A: b(0), B: b(1), X: b(2), Y: b(3) });
-  }
-  for (const d of out) {
-    const q = prev[d.id] || {}; const m = Math.hypot(d.x, d.y); if (m > 1) { d.x /= m; d.y /= m; }
-    d.hit = {}; for (const k of 'ABXY') d.hit[k] = d[k] && !q[k];
-    prev[d.id] = { A: d.A, B: d.B, X: d.X, Y: d.Y };
-  }
-  return out;
-}
-function buzz(d, ms = 220, s = 0.8) { try { const v = d && d.pad && d.pad.vibrationActuator; if (v) v.playEffect('dual-rumble', { duration: ms, strongMagnitude: s, weakMagnitude: s }).catch(() => { }); } catch (e) { } }
-
-// ---------- Play ----------
-const S = { mode: 'walk', front: false, split: false, leftIs: 0, time: 0, test: null };
-const fr = track.newFrame(), up = new THREE.Vector3(0, 1, 0), look = new THREE.Vector3(), camPos = new THREE.Vector3(), camAt = new THREE.Vector3();
-const joined = () => players.filter((p, i) => owner[i] !== null);
-
-function input() {
-  const ds = devices(), res = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+// ---------- Joining and buttons ----------
+function buttons(dt) {
+  const ds = devices(dt), P = G.players; for (const q of P) q.d = idle(); if (ds.some(d => d.hit.A || d.hit.B || d.hit.X || d.hit.Y)) sound.wake();
   for (const d of ds) {
-    const who = owner.indexOf(d.id);
-    if (S.test) { if (S.test.done ? (d.hit.A || d.hit.B) : d.hit.B) endTest(); continue; }
-    if (who < 0) {
-      if (d.hit.A) { const slot = owner.indexOf(null); if (slot >= 0) { owner[slot] = d.id; players[slot].g.visible = true; buzz(d); say(`Player ${slot + 1} is in!` + (d.pad ? ' Did your controller buzz?' : '')); hud(); } }
-      continue;
+    let who = P.findIndex(q => q.dev === d.id);
+    if (G.test) { if (G.test.done ? d.hit.A || d.hit.B : d.hit.B) endTest(); continue; }
+    if (who < 0) { // a new controller, or one taking over from a controller that switched off
+      if (!d.hit.A) continue; who = P.findIndex(q => q.dev === null); if (who < 0) who = P.findIndex(q => !ds.some(e => e.id === q.dev)); if (who < 0) continue; const q = P[who], back = q.dev !== null; q.dev = d.id; sound.play('join'); buzz(d, 200, 0.7); if (back) continue;
+      if (G.scene === 'title') { if (!G.ui.mid) G.ui.middle('start'); } else { const o = P[1 - who]; q.fresh(); if (o.joined && o.mode !== 'draw' && !o.on) { q.x = o.x + 1.5; q.z = o.z; } G.toast(`Player ${who + 1} is here!`, 'good'); } continue;
     }
-    if (d.hit.Y) { startTest(); return res; }
-    if (S.mode === 'ride') { if (d.hit.B) { S.mode = 'walk'; hud(); } else if (d.hit.X) S.front = !S.front; }
-    else { if (d.hit.X) { S.mode = 'ride'; track.s = track.length * 0.985; up.set(0, 1, 0); camPos.set(0, 0, 0); hud(); } res[who] = { x: d.x, y: d.y, hop: d.hit.A }; }
-    d.who = who;
+    P[who].d = d; if (G.ui.mid) { G.ui.input(G.ui.mid, d); P[who].d = idle(); P[who].d.pad = d.pad; }
   }
-  S.devs = ds; return res;
 }
 
-function update(dt) {
-  S.time += dt; const inp = input();
-  world.spin.forEach(f => f(dt)); track.update(dt); guests.update(dt);
-  const f = track.frame(track.s, fr), drop = f.tan.y < -0.25 ? 1 : 0;
-  S.hands = (S.hands || 0) + (drop - (S.hands || 0)) * Math.min(1, dt * 4);
-  if (drop && !S.wasDrop && S.mode === 'ride' && !S.test) (S.devs || []).forEach(d => { if (d.who !== undefined) buzz(d, 500, 0.5); });
-  S.wasDrop = drop;
-  players.forEach((p, i) => { if (!p.g.visible) return; if (S.mode === 'ride') p.sit(track.cars[0], S.hands); else p.update(dt, inp[i]); });
+// ---------- Cameras ----------
+const cams = [0, 1].map(() => ({ cam: new THREE.PerspectiveCamera(38, 1, 0.4, 1100), pos: V3(0, 30, 60), at: V3(), up: V3(0, 1, 0), fov: 38, fresh: true, kind: '', t: 0, x: 0, z: 0 })), T = { pos: V3(), at: V3(), up: V3(0, 1, 0), fov: 38, k: 8 }, q1 = V3(), q2 = V3(), q3 = V3(); let split = false, zoom = 32;
+function walkCam(x, z, dist, side = 0) { T.up.set(0, 1, 0); T.fov = 38; T.k = 9; T.pos.set(x - side * dist, dist * 0.72, z + dist * 0.78); T.at.set(x - side * dist, 0.8, z - dist * 0.05); }
+function drawCam(q, side) { const h = G.p.head(q.b, q.end), c = Math.cos(h.w), s = Math.sin(h.w); T.up.set(0, 1, 0); T.fov = 52; T.k = 4.5; T.pos.set(h.x - s * 19 - c * 8, h.y + 13, h.z - c * 19 + s * 8); T.at.set(h.x - s, h.y - 1.5 + Math.sin(h.p) * 3, h.z - c); T.pos.y = Math.max(5, T.pos.y); }
+function rideCam(q) {
+  const b = q.ride, m = q.seatAt, tr = b.track, mode = !m ? (tr ? 3 : 0) : tr ? q.camMode : q.camMode; T.up.set(0, 1, 0); T.fov = 58; T.k = 14;
+  if (m) { q1.setFromMatrixPosition(m); q2.setFromMatrixColumn(m, 2).normalize(); q3.setFromMatrixColumn(m, 1).normalize(); }
+  if (m && mode === 1) { T.up.copy(q3); T.fov = 76; T.k = 40; T.pos.copy(q1).addScaledVector(q3, 1.95).addScaledVector(q2, 0.35); T.at.copy(T.pos).addScaledVector(q2, 10).addScaledVector(q3, -1.2); if (tr) { tr.frame(b.s + 11, fr2); T.at.copy(fr2.pos).addScaledVector(fr2.up, 1); } return 1; }
+  if (m && mode === 2) { T.up.copy(q3).lerp(q2.clone().set(0, 1, 0), tr ? 0 : 0.6).normalize(); q2.setFromMatrixColumn(m, 2).normalize(); T.fov = 55; T.k = 24; T.pos.copy(q1).addScaledVector(q2, 5.2).addScaledVector(q3, 2.6); T.at.copy(q1).addScaledVector(q3, 1.2); return 2; }
+  if (tr && mode === 0) { tr.frame(b.s, fr); tr.frame(b.s + 6, fr2); T.up.copy(fr.up); T.fov = 64; T.k = 13; T.pos.copy(fr.pos).addScaledVector(fr.tan, -5.4).addScaledVector(fr.up, 4.1); T.at.copy(fr2.pos).addScaledVector(fr2.up, 1); return 0; }
+  const a = G.time * 0.16 + 0.6, hi = b.it.h; if (tr) { tr.frame(b.s, fr); T.pos.set(fr.pos.x + Math.sin(a) * 20, fr.pos.y + 9, fr.pos.z + Math.cos(a) * 20); T.at.copy(fr.pos); T.k = 5; } else { const R = 12 + hi * 1.05 + b.w; T.fov = 44; T.pos.set(b.x + Math.sin(a) * R, hi * 0.6 + 5, b.z + Math.cos(a) * R); T.at.set(b.x, hi * 0.42, b.z); T.k = 6; } return 3;
 }
-
-function placeWalkCam(cam, x, z, dist, aspect) {
-  cam.aspect = aspect; cam.fov = 38; cam.up.set(0, 1, 0);
-  cam.position.set(x, dist * 0.72, z + dist * 0.78); cam.lookAt(x, 0.8, z - dist * 0.05); cam.updateProjectionMatrix();
+function aim(i, kind, aspect, dt) { // eases camera i towards T
+  const c = cams[i]; if (c.kind !== kind) { c.kind = kind; c.t = 0; } c.t += dt; const far = c.pos.distanceTo(T.pos) > 90; const k = c.fresh || far ? 1 : 1 - Math.exp(-dt * (T.k * Math.min(1, 0.3 + c.t * 0.9))); c.fresh = false;
+  c.pos.lerp(T.pos, k); c.at.lerp(T.at, k); c.up.lerp(T.up, k).normalize(); c.fov += (T.fov - c.fov) * k; const m = c.cam; m.aspect = aspect; m.fov = c.fov; m.up.copy(c.up); m.position.copy(c.pos); m.lookAt(c.at); m.updateProjectionMatrix(); c.x = c.at.x; c.z = c.at.z;
 }
-function placeRideCam(cam, dt, aspect) {
-  const f = track.frame(track.s, fr), k = Math.min(1, dt * 7);
-  up.lerp(f.up, k).normalize();
-  if (S.front) { camPos.copy(f.pos).addScaledVector(f.up, 1.75).addScaledVector(f.tan, 0.9); look.copy(track.frame(track.s + 9, fr).pos).addScaledVector(up, 1.2); camAt.copy(look); }
-  else {
-    const want = f.pos.clone().addScaledVector(f.tan, -4.6).addScaledVector(f.up, 3.7);
-    if (camPos.lengthSq() === 0 || camPos.distanceTo(want) > 25) { camPos.copy(want); camAt.copy(f.pos); } else camPos.lerp(want, Math.min(1, dt * 16));
-    look.copy(track.frame(track.s + 5, fr).pos).addScaledVector(up, 1.1); camAt.lerp(look, Math.min(1, dt * 14));
-  }
-  cam.aspect = aspect; cam.fov = S.front ? 78 : 66; cam.up.copy(up); cam.position.copy(camPos); cam.lookAt(camAt); cam.updateProjectionMatrix();
+function solo(i, q, aspect, dt, full) { // player q's own view on camera i
+  let kind = q.mode; const side = full && q.panel ? 0.33 : 0; c0hide[i] = -1; if (q.mode === 'draw') drawCam(q, side); else if (q.mode === 'ride' && q.ride) { const m = rideCam(q); kind += m; if (m === 1) c0hide[i] = q.n; } else { const big = q.mode === 'place' && ITEMS[q.tool] ? Math.max(0, ITEMS[q.tool].h - 6) * 0.7 : 0, b = q.panel && q.panel.b; if (b && G.p.things.has(b.id)) { walkCam(b.x, b.z, 30 + b.it.h * 0.9 + b.w, full ? 0.33 : 0); T.at.y = b.it.h * 0.3; T.pos.y += b.it.h * 0.3; T.k = 5; } else walkCam(q.x, q.z, 32 + big, side); kind = b ? 'look' : 'walk'; } aim(i, kind, aspect, dt);
 }
-
-let zoom = 34;
+const c0hide = [-1, -1];
 function render(dt) {
-  renderer.shadowMap.needsUpdate = true; renderer.info.reset();
-  const T = S.test, js = joined(), full = W / H;
-  let split = false;
-  if (T && !T.done) {
-    const st = STEPS[T.i], a = T.clock * 0.12;
-    if (st.view === 'split') { split = true; placeWalkCam(cams[0], -22 + Math.sin(a) * 14, 14 + Math.cos(a) * 14, 40, full / 2); placeWalkCam(cams[1], 24 - Math.sin(a) * 14, 14 - Math.cos(a) * 14, 40, full / 2); }
-    else if (st.view === 'ride') placeRideCam(cams[0], dt, full);
-    else placeWalkCam(cams[0], Math.sin(a) * 14, 12 + Math.cos(a) * 8, 62, full);
-  } else if (S.mode === 'ride') placeRideCam(cams[0], dt, full);
-  else if (js.length === 2) {
-    const [p, q] = js, sep = Math.max(Math.abs(p.x - q.x), Math.abs(p.z - q.z) * 1.7);
-    if (!S.split && sep > 44) { S.split = true; S.leftIs = p.x <= q.x ? 0 : 1; } else if (S.split && sep < 38) S.split = false;
-    split = S.split;
-    if (split) { const l = js[S.leftIs], r = js[1 - S.leftIs]; placeWalkCam(cams[0], l.x, l.z, 38, full / 2); placeWalkCam(cams[1], r.x, r.z, 38, full / 2); zoom = 58; }
-    else { zoom += (Math.max(30, 20 + sep * 0.9) - zoom) * Math.min(1, dt * 4); placeWalkCam(cams[0], (p.x + q.x) / 2, (p.z + q.z) / 2, zoom, full); }
-  } else if (js.length === 1) { zoom += (30 - zoom) * Math.min(1, dt * 4); placeWalkCam(cams[0], js[0].x, js[0].z, zoom, full); }
-  else { const a = S.time * 0.05; placeWalkCam(cams[0], Math.sin(a) * 18, 8 + Math.cos(a) * 6, 72, full); }
-  $('bar').style.display = split ? 'block' : 'none';
-  if (split) { view(cams[0], 0, W >> 1); view(cams[1], W >> 1, W - (W >> 1)); } else view(cams[0], 0, W);
+  renderer.shadowMap.needsUpdate = true; renderer.info.reset(); const js = G.players.filter(q => q.joined), full = W / H, t = G.test; let two = false; c0hide[0] = c0hide[1] = -1;
+  if (t && !t.done) testCams(dt, full);
+  else if (G.scene === 'title' || t || !js.length) { const a = G.time * 0.05; T.up.set(0, 1, 0); T.fov = 42; T.k = 3; T.pos.set(Math.sin(a) * 74, 34, 6 + Math.cos(a) * 74); T.at.set(0, 5, 4); aim(0, 'title', full, dt); }
+  else if (js.length === 1) solo(0, js[0], full, dt, true);
+  else {
+    const [p, q] = js, same = p.mode === 'ride' && q.mode === 'ride' && p.ride === q.ride, own = o => o.panel || o.mode === 'draw' || o.mode === 'ride', sep = Math.max(Math.abs(p.x - q.x), Math.abs(p.z - q.z) * 1.7);
+    if (same) solo(0, p, full, dt, true); else if (own(p) || own(q)) two = true; else if (split ? sep > 40 : sep > 47) two = true;
+    else { zoom += (Math.max(32, 21 + sep * 0.9) - zoom) * Math.min(1, dt * 4); const big = Math.max(...js.map(o => o.mode === 'place' && ITEMS[o.tool] ? Math.max(0, ITEMS[o.tool].h - 6) * 0.6 : 0)); walkCam((p.x + q.x) / 2, (p.z + q.z) / 2, zoom + big); aim(0, 'walk', full, dt); }
+    if (two) { if (!split) { const [a, b] = cams; b.pos.copy(a.pos); b.at.copy(a.at); b.up.copy(a.up); b.fov = a.fov; b.fresh = false; b.kind = ''; } solo(0, p, full / 2, dt); solo(1, q, full / 2, dt); zoom = 58; }
+  }
+  if (!t || t.done) split = two; $('bar').style.display = split ? 'block' : 'none'; document.body.classList.toggle('split', split);
+  if (split) { draw(0, 0, W >> 1); draw(1, W >> 1, W - (W >> 1)); } else draw(0, 0, W);
+  labels();
 }
-renderer.info.autoReset = false;
-function view(cam, x, w) { renderer.setViewport(x, 0, w, H); renderer.setScissor(x, 0, w, H); renderer.render(scene, cam); }
+function draw(i, x, w) { const c = cams[i], h = c0hide[i], g = h >= 0 ? view.builders[h].g : null, was = g && g.visible, ar = h >= 0 ? view.arrows[h] : null, aw = ar && ar.visible; if (g) { g.visible = false; ar.visible = false; } renderer.setViewport(x, 0, w, H); renderer.setScissor(x, 0, w, H); view.before(c.cam, H, c.x, c.z); renderer.render(scene, c.cam); if (g) { g.visible = was; ar.visible = aw; } }
+// What the nearest guest is thinking, written out in full.
+function labels() {
+  for (const q of G.players) {
+    const el = $('t' + q.n); let best = null, bd = 7; if (G.scene === 'play' && !G.test && !G.ui.mid && q.joined && !q.panel && q.mode === 'walk') for (const g of G.p.guests) if (g.show > 0 && g.thought && g.state !== 'ride') { const d = Math.hypot(g.x - q.x, g.z - q.z); if (d < bd) { bd = d; best = g; } }
+    if (!best) { el.style.display = 'none'; continue; } const c = cams[split ? q.n : 0]; q1.set(best.x, best.size * 1.9 + 1.9, best.z).project(c.cam); const w = split ? 50 : 100, x = (split ? q.n * 50 : 0) + (q1.x * 0.5 + 0.5) * w; if (q1.z > 1 || Math.abs(q1.x) > 0.95 || Math.abs(q1.y) > 0.95) { el.style.display = 'none'; continue; }
+    el.style.display = 'block'; el.style.left = x + 'vw'; el.style.top = (0.5 - q1.y * 0.5) * 100 + 'vh'; const s = `${best.name}: ${best.thought}`; if (el.textContent !== s) el.textContent = s;
+  }
+}
+
+// ---------- What happens each moment ----------
+let coinT = 0, lastRed = 0;
+function events() {
+  const p = G.p, E = p.events; if (!E.length) return; for (const e of E) {
+    if (e.kind === 'cash') { view.coin(e.x, e.z); if (coinT <= 0) { coinT = 0.3; sound.play('coin'); } continue; } if (G.scene !== 'play' || G.test) continue;
+    if (e.kind === 'day') { const y = p.past[p.past.length - 1], v = y.gate + y.rides + y.shops + y.upkeep + y.wages + y.stock + y.interest; G.toast(`Day ${p.day}. Yesterday the park ${v >= 0 ? 'made' : 'lost'} ${money(Math.abs(v))}`, v >= 0 ? 'good' : 'bad'); continue; }
+    if (e.text) G.toast(e.text, e.kind); sound.play({ goal: 'goal', good: 'good', bad: 'bad', red: 'alarm', closed: 'closed', no: 'no' }[e.kind] || 'move'); if (e.kind === 'goal') for (const q of G.players) if (q.joined) { view.confetti(q.x, q.y + 3, q.z, 60); q.buzz(300, 0.6); }
+    if (e.kind === 'closed') { G.calm(); store.set('save', JSON.stringify(p.save())); G.ui.middle('over'); }
+  } E.length = 0;
+}
+function update(dt) {
+  G.time += dt; if (coinT > 0) coinT -= dt; buttons(dt); const p = G.p, live = G.scene === 'play' && !G.test;
+  if (live && !G.ui.mid) for (const q of G.players) if (q.joined) q.update(dt); if (!(live && (G.paused || G.ui.mid))) p.update(dt); if (G.p !== p) return;
+  events(); view.update(dt, performance.now()); for (const q of G.players) if (live) q.show(dt); else { view.builders[q.n].g.visible = false; view.arrow(q.n, false); view.ghost(q.n, null); view.ring(q.n, null); }
+  if (p.red && live && p.red !== lastRed && (p.red % 30 === 0 || p.red <= 5)) sound.play('alarm'); lastRed = p.red;
+  if (live) { G.saveT += dt; if (G.saveT > 20) G.save(); } let v = 0; for (const q of G.players) if (q.on && q.ride && q.ride.track) v = Math.max(v, q.ride.v); sound.bed('rain', view.wet * 0.1); sound.bed('crowd', Math.min(0.05, p.guests.length * 0.00025)); sound.bed('wind', v > 6 ? Math.min(0.22, (v - 6) * 0.012) : 0, 400 + v * 45); sound.bed('rumble', v > 1 ? Math.min(0.35, v * 0.016) : 0); sound.tick();
+}
+addEventListener('visibilitychange', () => { if (document.hidden) G.save(); }); addEventListener('pagehide', () => G.save());
+
+// ---------- Keeping it smooth: soften the picture a little when it is struggling ----------
+const auto = { on: true, slow: 0, good: 0, need: 12, avg: 16.7 };
+function smooth(ms) {
+  if (!auto.on || G.test || ms > 200) return; auto.avg += (ms - auto.avg) * 0.06; if (auto.avg > 18.6) { auto.slow += ms / 1000; auto.good = 0; } else { auto.slow = Math.max(0, auto.slow - ms / 1000); auto.good += auto.avg < 17.4 ? ms / 1000 : 0; }
+  if (auto.slow > 1.5 && level < LEVELS.length - 1) { level++; auto.slow = 0; auto.avg = 16.7; auto.need = Math.min(120, auto.need * 1.6); resize(); } else if (auto.good > auto.need && level > 0) { level--; auto.good = 0; auto.avg = 16.7; resize(); }
+}
 
 // ---------- The speed test ----------
-const STEPS = [
-  { name: 'Quiet park, 100 guests', n: 100, view: 'one' }, { name: 'Busy park, 300 guests', n: 300, view: 'one' },
-  { name: 'Packed park, 600 guests', n: 600, view: 'one' }, { name: 'Huge crowd, 1,000 guests', n: 1000, view: 'one' },
-  { name: 'Split screen, 600 guests', n: 600, view: 'split' }, { name: 'Riding the coaster, 600 guests', n: 600, view: 'ride' },
-  { name: 'Split screen, sharper picture', n: 600, view: 'split', sharp: 1440 }, { name: 'Way too much, 2,000 guests', n: 2000, view: 'split' },
-];
-const WARM = 1.2; let MEASURE = 4.5, PROBES = 24;
-function startTest() { S.test = { i: 0, clock: 0, t: 0, frames: [], work: [], rows: [], done: false }; S.mode = 'walk'; beginStep(); hud(); }
-function beginStep() { const T = S.test, st = STEPS[T.i]; store.set('park-test-step', st.name); guests.count = st.n; sharp = st.sharp || 1080; resize(); T.t = 0; T.frames = []; T.work = []; if (st.view === 'ride') { track.s = track.length * 0.12; S.front = false; camPos.set(0, 0, 0); } $('testmsg').textContent = `Testing ${T.i + 1} of ${STEPS.length}: ${st.name}`; }
-function endTest() { S.test = null; S.mode = 'walk'; guests.count = 300; sharp = 1080; store.set('park-test-step', null); resize(); hud(); }
-// Called once per real frame while testing. ms = time since the last frame.
-function testFrame(ms, work) {
-  const T = S.test; if (!T || T.done) return;
-  T.clock += ms / 1000; T.t += ms / 1000;
-  if (T.t < WARM) return;
-  if (T.t < WARM + MEASURE) { T.frames.push(ms); return; }
-  if (work !== null) T.work.push(work);
-  if (T.work.length < PROBES) return;
-  const f = T.frames.slice().sort((a, b) => a - b), avg = f.reduce((a, b) => a + b, 0) / Math.max(1, f.length), slow = f[Math.min(f.length - 1, Math.floor(f.length * 0.98))] || avg, w = T.work.slice().sort((a, b) => a - b)[T.work.length >> 1];
-  T.rows.push({ name: STEPS[T.i].name, fps: Math.round(1000 / avg), slow: Math.round(1000 / slow), work: w });
-  T.i++; if (T.i < STEPS.length) beginStep(); else finishTest();
+const STEPS = [{ name: 'Busy park, 200 guests', n: 200, view: 'one' }, { name: 'Packed park, 450 guests', n: 450, view: 'one' }, { name: 'Close up, 450 guests', n: 450, view: 'near' }, { name: 'Split screen, 450 guests', n: 450, view: 'split' }, { name: 'Riding a coaster, 450 guests', n: 450, view: 'ride' }, { name: 'Split screen, softer picture', n: 450, view: 'split', level: 2 }];
+const WARM = 1.2, px = new Uint8Array(4); let MEASURE = 4.5, PROBES = 24;
+function startTest() { G.save(); G.calm(); G.test = { i: 0, clock: 0, t: 0, frames: [], work: [], rows: [], done: false, was: G.p, level }; G.p = demoPark(450); view.setPark(G.p); beginStep(); }
+function beginStep() { const t = G.test, s = STEPS[t.i]; store.set('test-step', s.name); crowd(G.p, s.n); level = s.level || 0; resize(); t.t = 0; t.frames = []; t.work = []; split = s.view === 'split'; for (const c of cams) c.fresh = true; $('testmsg').textContent = `Testing ${t.i + 1} of ${STEPS.length}: ${s.name}`; hud(); }
+function testCams(dt, full) {
+  const t = G.test, s = STEPS[t.i], a = t.clock * 0.12; if (s.view === 'split') { walkCam(-14 + Math.sin(a) * 12, 10 + Math.cos(a) * 10, 36); aim(0, 't', full / 2, dt); walkCam(22 - Math.sin(a) * 12, 6 - Math.cos(a) * 10, 36); aim(1, 't', full / 2, dt); return; }
+  if (s.view === 'ride') { const b = G.p.list.find(b => b.track); if (b) { b.hurry = false; if (b.state === 'load') { b.state = 'run'; b.t = 0; b.lap = 0; } G.fake = G.fake || { camMode: 0 }; G.fake.ride = b; G.fake.seatAt = view.seat(b, 0, G.fake.m || (G.fake.m = new THREE.Matrix4())); rideCam(G.fake); aim(0, 'tr', full, dt); return; } } walkCam(Math.sin(a) * 16, 8 + Math.cos(a) * 10, s.view === 'near' ? 30 : 62); aim(0, 't', full, dt);
+}
+function endTest() { const t = G.test; G.test = null; store.set('test-step', null); level = t.level; resize(); G.p = t.was; view.setPark(G.p); split = false; for (const c of cams) c.fresh = true; hud(); }
+function testFrame(ms, work) { // once per real frame while testing. ms = time since the last frame
+  const t = G.test; if (!t || t.done) return; t.clock += ms / 1000; t.t += ms / 1000; if (t.t < WARM) return; if (t.t < WARM + MEASURE) { t.frames.push(ms); return; } if (work !== null) t.work.push(work); if (t.work.length < PROBES) return;
+  const f = t.frames.slice().sort((a, b) => a - b), avg = f.reduce((a, b) => a + b, 0) / Math.max(1, f.length), slow = f[Math.min(f.length - 1, Math.floor(f.length * 0.98))] || avg, w = t.work.slice().sort((a, b) => a - b)[t.work.length >> 1]; t.rows.push({ name: STEPS[t.i].name, fps: Math.round(1000 / avg), slow: Math.round(1000 / slow), work: w, tris: renderer.info.render.triangles }); t.i++; if (t.i < STEPS.length) beginStep(); else finishTest();
 }
 function finishTest() {
-  const T = S.test; T.done = true; T.i = STEPS.length - 1; store.set('park-test-step', null); guests.count = 300; sharp = 1080; resize();
-  const R = T.rows, main = R.slice(0, 6), ok = main.every(r => r.fps >= 57 && r.slow >= 45), meh = main.every(r => r.fps >= 40);
-  $('verdict').textContent = ok ? 'Smooth! The Xbox can handle the full 3D park.' : meh ? 'Good, with some slow spots. I can tune those.' : 'Too slow like this. I need to simplify the 3D.';
+  const t = G.test, R = t.rows; t.done = true; t.i = STEPS.length - 1; store.set('test-step', null); level = 0; split = false; const ok = R.every(r => r.fps >= 57), meh = R.every(r => r.fps >= 40); $('verdict').textContent = ok ? 'Smooth all the way!' : meh ? 'Good, with some slow spots.' : 'Too slow in places.';
   $('rows').innerHTML = '<tr><th></th><th>Frames per second</th><th>Slowest moments</th><th>Work per frame</th></tr>' + R.map(r => `<tr class="${r.fps >= 57 ? 'good' : r.fps >= 40 ? 'mid' : 'bad'}"><td>${r.name}</td><td>${r.fps}</td><td>${r.slow}</td><td>${r.work.toFixed(1)} ms</td></tr>`).join('');
-  let gpu = ''; try { const e = gl.getExtension('WEBGL_debug_renderer_info'); gpu = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; } catch (e) { }
-  $('tech').textContent = `Screen ${innerWidth}×${innerHeight} @${devicePixelRatio} · drawing ${W}×${H} · ${navigator.hardwareConcurrency || '?'} cores · ${gpu}`;
-  store.set('park-test-last', JSON.stringify(R)); hud();
+  let gpu = ''; try { const e = gl.getExtension('WEBGL_debug_renderer_info'); gpu = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; } catch (e) { } resize(); $('tech').textContent = `Screen ${innerWidth}×${innerHeight} @${devicePixelRatio} · drawing ${W}×${H} · ${Math.round(Math.max(...R.map(r => r.tris)) / 1000)}k triangles · in play, sharpness was ${LEVELS[t.level] * 100}% · ${gpu}`; hud();
 }
 
-// ---------- On-screen text ----------
-function hud() {
-  const n = owner.filter(o => o !== null).length, T = S.test;
-  $('title').style.display = !T && n === 0 ? 'flex' : 'none';
-  $('help').style.display = !T && n > 0 ? 'flex' : 'none';
-  $('help').innerHTML = S.mode === 'ride' ? '<span><b class="x">X</b> Change view</span><span><b class="b">B</b> Get off</span><span><b class="y">Y</b> Run the speed test</span>'
-    : `<span><b class="s">●</b> Walk</span><span><b class="a">A</b> Hop${n < 2 ? ' / player 2 join' : ''}</span><span><b class="x">X</b> Ride the coaster</span><span><b class="y">Y</b> Run the speed test</span>`;
-  $('testing').style.display = T && !T.done ? 'block' : 'none'; $('results').style.display = T && T.done ? 'flex' : 'none';
-}
-let sayT = 0; function say(t) { $('say').textContent = t; $('say').style.opacity = 1; sayT = 3.5; }
-const died = store.get('park-test-step'); if (died) { say(`Last time the test stopped during "${died}". Please tell Claude.`); sayT = 12; store.set('park-test-step', null); }
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); fail('The 3D picture crashed' + (S.test && !S.test.done ? ` during "${STEPS[S.test.i].name}"` : '') + '.'); });
-function fail(t) { $('oops').style.display = 'flex'; $('oopsmsg').textContent = t; }
-
-// ---------- Main loop ----------
-const px = new Uint8Array(4); let last = 0, manual = false;
-function frame(now) {
-  if (!manual) requestAnimationFrame(frame);
-  const ms = Math.min(1000, last ? now - last : 16.7); last = now;
-  if (window.__locked || document.hidden) return;
-  tick(ms);
-}
+// ---------- Screens ----------
+function hud() { const t = G.test, any = G.players.some(q => q.joined); $('title').style.display = !t && G.scene === 'title' && !any ? 'flex' : 'none'; $('testing').style.display = t && !t.done ? 'block' : 'none'; $('results').style.display = t && t.done ? 'flex' : 'none'; }
+function fail(m) { $('oops').style.display = 'flex'; $('oopsmsg').textContent = m; }
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); G.save(); fail('The 3D picture crashed' + (G.test && !G.test.done ? ` during "${STEPS[G.test.i].name}"` : '') + '. Your park is saved. Reload the page to carry on.'); });
+let last = 0, manual = false;
+function frame(now) { if (!manual) requestAnimationFrame(frame); const ms = Math.min(1000, last ? now - last : 16.7); last = now; if (window.__locked || document.hidden) return; tick(ms); smooth(ms); }
 function tick(ms) {
-  const T = S.test, probe = T && !T.done && T.t >= WARM + MEASURE, t0 = performance.now(), dt = Math.min(0.05, ms / 1000);
-  update(dt); render(dt);
-  let work = null; if (probe) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); work = performance.now() - t0; } // waits for the graphics chip to finish
-  testFrame(ms, work);
-  if (sayT > 0) { sayT -= dt; if (sayT <= 0) $('say').style.opacity = 0; }
+  const t = G.test, probe = t && !t.done && t.t >= WARM + MEASURE, t0 = performance.now(), dt = Math.min(0.05, ms / 1000); update(dt); render(dt); let work = null; if (probe) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); work = performance.now() - t0; } // waits for the graphics chip to finish
+  testFrame(ms, work); G.ui.draw(dt); hud();
 }
-guests.count = 300; hud(); $('loading').style.display = 'none'; window.__ready = true;
-window.__game = { S, players, guests, track, owner, tick, renderer, world, STEPS, startTest, finishTest, quick(m, p) { MEASURE = m; PROBES = p; }, pause(v) { manual = v; if (!v) requestAnimationFrame(frame); }, size: () => [W, H] };
+G.p = backdrop(); view.setPark(G.p); { const died = store.get('test-step'); if (died) { store.set('test-step', null); $('note').textContent = `Last time the speed test stopped during "${died}". Please tell Claude.`; } }
+$('loading').style.display = 'none'; hud(); window.__ready = true;
+window.__game = { G, update, view, renderer, cams, tick, STEPS, auto, quick(m, n) { MEASURE = m; PROBES = n; }, pause(v) { manual = v; if (!v) { last = 0; requestAnimationFrame(frame); } }, size: () => [W, H, level], split: () => split, Park, demoPark };
 requestAnimationFrame(frame);

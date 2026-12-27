@@ -1,40 +1,79 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Theme Park speed test</title>
+<title>Our Theme Park</title>
 <style>
 html{font-size:calc(100vh / 108)}
 html,body{margin:0;height:100%;background:#58b4f5;overflow:hidden;font-family:'Trebuchet MS',Verdana,sans-serif;color:#3b2f56}
 canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
-.full{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:3}
-.card{background:#fffaf0;border:.6rem solid #5a55e0;border-radius:4rem;padding:3.4rem 6rem;box-shadow:0 1.2rem 0 #3f3ba8,0 2rem 5rem #0005}
+.full{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:6}
+.box{background:#fffaf0;border:.6rem solid #5a55e0;border-radius:4rem;padding:3.4rem 6rem;box-shadow:0 1.2rem 0 #3f3ba8,0 2rem 5rem #0005}
 h1{font-size:8.4rem;margin:0 0 1rem;color:#5a55e0;line-height:1}
-.card p{font-size:3.6rem;margin:1.4rem 0;line-height:1.3}
-.key{background:#fff0c2;border-radius:2rem;padding:1.6rem 3rem}
-b.a,b.b,b.x,b.y,b.s{display:inline-block;min-width:4.6rem;height:4.6rem;line-height:4.6rem;border-radius:50%;color:#fff;text-align:center;margin-right:.8rem}
-b.a{background:#3fa648}b.b{background:#d8443c}b.x{background:#2f7fd8}b.y{background:#d99a12}b.s{background:#6b6780}
+.box p{font-size:3.6rem;margin:1.4rem 0;line-height:1.3}
+.big{background:#fff0c2;border-radius:2rem;padding:1.6rem 3rem}
+b.a,b.b,b.x,b.y,b.s,b.lb,b.rb{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;border-radius:1em;color:#fff;text-align:center;margin-right:.35em;font-size:.95em}
+b.a{background:#2f8f39}b.b{background:#cf3a33}b.x{background:#2a72c6}b.y{background:#b87c05}b.s,b.lb,b.rb{background:#5f5b75}b.lb,b.rb{padding:0 .4em;min-width:1.1em;border-radius:.4em}
 #title{justify-content:flex-end;padding-bottom:5rem;box-sizing:border-box}
-#help{position:fixed;left:50%;transform:translateX(-50%);bottom:3rem;display:none;gap:4rem;background:#fffaf0;border-radius:4rem;padding:1.2rem 3.6rem;font-size:3rem;white-space:nowrap;box-shadow:0 .6rem 0 #0003;z-index:2}
-#say,#testing{position:fixed;left:50%;transform:translateX(-50%);top:4rem;background:#3b2f56;color:#fff;border-radius:3rem;padding:1.4rem 4rem;font-size:3.6rem;z-index:4;text-align:center}
-#say{opacity:0;transition:opacity .4s}#testing{display:none}#testing small{display:block;font-size:2.6rem;opacity:.85}
+#note{font-size:2.6rem!important;color:#a03020}#note:empty{display:none}
 #bar{position:fixed;left:50%;top:0;bottom:0;width:.8rem;margin-left:-.4rem;background:#fffaf0;display:none;z-index:1}
-table{font-size:3rem;border-spacing:0 .5rem;margin:0 auto}td,th{padding:.5rem 2.4rem;text-align:right}td:first-child{text-align:left}th{font-size:2.4rem;color:#6b6780}
+.ic{height:1.35em;vertical-align:-.32em;margin-right:.25em}
+.neg{color:#c4261c}.pos{color:#1f7a2c}.warn{color:#a85b00}
+#top{position:fixed;left:0;right:0;top:1.6rem;display:flex;flex-direction:column;align-items:center;gap:1rem;z-index:4;pointer-events:none}
+#hud{gap:3.4rem;background:#fffaf0;border-radius:4rem;padding:.9rem 3.4rem;font-size:3.2rem;font-weight:bold;white-space:nowrap;box-shadow:0 .6rem 0 #0003;display:none;align-items:center}
+#hud .who{margin-right:.3em}.stop{background:#5a55e0;color:#fff;border-radius:2rem;padding:0 1.6rem}
+.day{display:inline-block;width:7rem;height:1.6rem;background:#ddd6ea;border-radius:1rem;overflow:hidden;vertical-align:.1em}.day u{display:block;height:100%;background:#ffb52e}
+.stars s{text-decoration:none;background:linear-gradient(90deg,#f0a000 var(--f),#d5cfe0 var(--f));-webkit-background-clip:text;background-clip:text;color:transparent}
+#goal{background:#3b2f56e0;color:#fff;border-radius:3rem;padding:.6rem 2.8rem;font-size:2.7rem;display:none}#goal span{color:#ffd86b;margin-left:1rem}
+#goal:has(.red){background:#c4261c;font-size:3.2rem;font-weight:bold}
+#toasts{display:flex;flex-direction:column;align-items:center;gap:.7rem}
+#toasts div{background:#fffaf0;border-radius:3rem;padding:.8rem 3rem;font-size:3rem;box-shadow:0 .5rem 0 #0003;border-left:1.4rem solid #5a55e0;animation:in .25s}
+#toasts .good{border-color:#3fa648}#toasts .bad,#toasts .no{border-color:#d8443c}#toasts .goal{background:#ffe27a;border-color:#f0a000;font-weight:bold}#toasts .red,#toasts .closed{background:#c4261c;color:#fff;border-color:#7d120b;font-weight:bold}
+@keyframes in{from{transform:translateY(-2rem);opacity:0}}
+.help{position:fixed;bottom:2rem;display:none;flex-wrap:wrap;gap:.6rem 2.2rem;background:#fffaf0;border-radius:2.6rem;padding:.9rem 2.4rem;font-size:2.9rem;box-shadow:0 .5rem 0 #0003;z-index:2;max-width:calc(50vw - 8rem);align-items:center;box-sizing:border-box;border:.5rem solid}
+#h0{left:2rem;border-color:#3f8cff}#h1{right:2rem;border-color:#ff4f9b}.help i{font-style:normal;font-weight:bold;flex-basis:100%}.help .err{color:#c4261c}.help .ok{color:#1f7a2c}.help .dim{color:#6b6780}.bar{height:1.4rem;background:#ddd6ea;border-radius:1rem;overflow:hidden}.bar u{display:block;height:100%;background:#3fa648}
+#h2p{position:fixed;right:2rem;bottom:2rem;background:#fff0c2;border-radius:2.6rem;padding:1rem 2.6rem;font-size:2.7rem;display:none;z-index:2}
+.thought{position:fixed;display:none;transform:translate(-50%,-100%);background:#fffaf0;border-radius:2rem;padding:.5rem 1.8rem;font-size:2.6rem;z-index:1;white-space:nowrap;box-shadow:0 .4rem 0 #0003}
+.panel{position:fixed;top:14rem;bottom:2rem;width:calc(50vw - 5rem);max-width:104rem;display:none;background:#fffaf0;border:.6rem solid;border-radius:3rem;padding:1.8rem 2.4rem;box-sizing:border-box;z-index:3;box-shadow:0 .8rem 0 #0003;overflow:hidden}
+#p0{left:2rem;border-color:#3f8cff}#p1{right:2rem;border-color:#ff4f9b}
+#dim{position:fixed;inset:0;background:#2a214466;display:none;z-index:4}
+#mid{left:50%;top:50%;bottom:auto;transform:translate(-50%,-50%);width:112rem;max-width:94vw;border-color:#5a55e0;z-index:5;padding:2.6rem 3.6rem}
+.panel h2{font-size:4.4rem;margin:0 0 .8rem;color:#5a55e0;line-height:1.1}.panel h3{font-size:3rem;margin:1.2rem 0 .4rem}
+.tabs{display:flex;gap:.8rem;margin-bottom:1.2rem}.tabs span{flex:1 1 auto;text-align:center;font-size:2.7rem;font-weight:bold;padding:.6rem .8rem;border-radius:1.6rem;background:#e9e4f3;white-space:nowrap}.tabs .on{background:#5a55e0;color:#fff}
+.sub{font-size:2.7rem;color:#5f5b75}.cols{display:block;text-align:right}.cols i{margin-left:1.6rem;font-style:normal}
+.grid{display:grid;grid-template-columns:repeat(var(--c),1fr);gap:1rem}
+.card{background:#f1edf8;border-radius:1.8rem;padding:.7rem .4rem;text-align:center;font-size:2.75rem;border:.5rem solid transparent;line-height:1.15}.card b,.card>span{display:block}.card .pic{height:14rem;border-radius:1.2rem;overflow:hidden;background:#d9f0ff;font-size:7rem;line-height:14rem;color:#c4261c}.card img{width:100%;height:100%;object-fit:cover}
+.card.on,.item.on{background:#fff0c2;border-color:#f0a000}
+.letters .card{font-size:5rem;padding:1rem}
+.item{display:flex;justify-content:space-between;align-items:center;gap:1.6rem;font-size:3rem;padding:.7rem 1.6rem;border-radius:1.8rem;border:.5rem solid transparent;background:#f1edf8;margin-bottom:.7rem;line-height:1.15}.item span:last-child{text-align:right}.item.dim{color:#6b6780}.item small,.foot small{font-size:.82em;color:#5f5b75}
+.more{display:block;text-align:center;font-style:normal;color:#5a55e0;font-size:2.2rem;line-height:1}
+.pick{white-space:nowrap}.pick em{font-style:normal;color:#5a55e0;margin:0 1rem}.pick .off{opacity:.25}.sw{display:inline-block;width:5rem;height:3rem;border-radius:1rem;vertical-align:-.5rem;border:.3rem solid #3b2f56;margin:0 .2rem}
+.meter{display:inline-block;width:14rem;height:1.8rem;background:#ddd6ea;border-radius:1rem;overflow:hidden;margin:0 .8rem}.meter u{display:block;height:100%}
+.foot{font-size:3rem;line-height:1.3;margin-top:.8rem}.foot p{margin:.5rem 0}.foot .w{display:inline-block;min-width:20rem}.foot i{font-style:normal;color:#5f5b75}.foot table{font-size:2.85rem;border-spacing:0;width:100%}.foot td,.foot th{padding:.15rem .8rem;text-align:right}.foot td:first-child{text-align:left}.foot th{color:#5f5b75;font-size:2.6rem}.tot td{border-top:.3rem solid #cfc7e2;font-weight:bold}
+.oopsy{background:#c4261c;color:#fff;font-size:2.8rem;font-weight:bold;border-radius:1.6rem;padding:.6rem 1.6rem;margin-top:.8rem}
+.keys{font-size:2.8rem;margin-top:1rem;color:#5f5b75;display:flex;gap:1.6rem;flex-wrap:wrap;font-weight:bold}.keys span:has(b.lb){margin-right:-1.6rem}
+#p0 .keys,#p1 .keys{position:absolute;left:0;right:0;bottom:0;margin:0;padding:.8rem 2.4rem 1rem;background:#fffaf0}
+.code{font-size:8rem;letter-spacing:1.4rem;font-weight:bold;text-align:center;color:#3b2f56;font-family:Consolas,monospace}
+#testing{position:fixed;left:50%;transform:translateX(-50%);top:4rem;background:#3b2f56;color:#fff;border-radius:3rem;padding:1.4rem 4rem;font-size:3.6rem;z-index:6;text-align:center;display:none}#testing small{display:block;font-size:2.6rem;opacity:.85}
+#rows{font-size:3rem;border-spacing:0 .5rem;margin:0 auto}#rows td,#rows th{padding:.5rem 2.4rem;text-align:right}#rows td:first-child{text-align:left}#rows th{font-size:2.4rem;color:#5f5b75}
 tr.good td{background:#dcf5d3}tr.mid td{background:#fff0c2}tr.bad td{background:#ffd9d3}
-#tech{font-size:2rem!important;color:#6b6780}#verdict{font-size:4.6rem;font-weight:bold;color:#5a55e0;margin-top:0}
+#tech{font-size:2rem!important;color:#5f5b75;max-width:150rem}#verdict{font-size:4.6rem;font-weight:bold;color:#5a55e0;margin-top:0}
 #lock,#oops,#loading{background:radial-gradient(#fff3c9,#7cc8f7)}
 #lockin{font-size:5rem;padding:1.4rem 3rem;border-radius:4rem;border:.6rem solid #5a55e0;text-align:center;width:46rem;outline:none}
-#lockgo{font-size:4.6rem;font-weight:bold;padding:1.2rem 5rem;margin-top:2.4rem;border-radius:4rem;border:0;background:#3fa648;color:#fff}
+#lockgo{font-size:4.6rem;font-weight:bold;padding:1.2rem 5rem;margin-top:2.4rem;border-radius:4rem;border:0;background:#2f8f39;color:#fff}
 #lock{z-index:9}#oops{z-index:8}#loading{display:flex;z-index:7}
 </style></head><body>
 <canvas id="view"></canvas><div id="bar"></div>
-<div id="title" class="full"><div class="card"><h1>Theme Park speed test</h1>
-<p class="key"><b>On Xbox:</b> hold the Menu button (≡) and choose <b>"Use game controls"</b></p>
-<p>Then each of you press <b class="a">A</b> to join</p></div></div>
-<div id="help"></div><div id="say"></div>
+<div id="t0" class="thought"></div><div id="t1" class="thought"></div>
+<div id="top"><div id="hud"></div><div id="goal"></div><div id="toasts"></div></div>
+<div id="h0" class="help"></div><div id="h1" class="help"></div><div id="h2p">Player 2: press <b class="a">A</b>to join</div>
+<div id="p0" class="panel"></div><div id="p1" class="panel"></div><div id="dim"></div><div id="mid" class="panel"></div>
+<div id="title" class="full"><div class="box"><h1>Our Theme Park</h1>
+<p class="big"><b>On Xbox:</b> hold the Menu button (≡) and choose <b>"Use game controls"</b></p>
+<p>Then each of you press <b class="a">A</b>to join</p><p id="note"></p></div></div>
 <div id="testing"><span id="testmsg"></span><small>Hands off for about a minute. B stops the test.</small></div>
-<div id="results" class="full"><div class="card" style="padding:2.6rem 4rem"><p id="verdict"></p><table id="rows"></table><p id="tech"></p><p>Take a photo of this screen for Claude. Press <b class="a">A</b> to go back.</p></div></div>
+<div id="results" class="full"><div class="box" style="padding:2.6rem 4rem"><p id="verdict"></p><table id="rows"></table><p id="tech"></p><p>Take a photo of this screen for Claude. Press <b class="a">A</b>to go back.</p></div></div>
 <div id="loading" class="full"><h1>Building the park…</h1></div>
-<div id="oops" class="full"><div class="card"><h1>Uh oh</h1><p id="oopsmsg"></p><p>Please send Claude a photo of this screen.</p></div></div>
-<div id="lock" class="full"><h1>Theme Park</h1><p style="font-size:3.4rem">Type the password to come in</p><input id="lockin" type="password" autocomplete="off"><button id="lockgo">Go!</button><p id="lockmsg" style="font-size:3rem;min-height:4rem;color:#a03020"></p></div>
+<div id="oops" class="full"><div class="box"><h1>Uh oh</h1><p id="oopsmsg"></p><p>Please send Claude a photo of this screen.</p></div></div>
+<div id="lock" class="full"><h1>Our Theme Park</h1><p style="font-size:3.4rem">Type the password to come in</p><input id="lockin" type="password" autocomplete="off"><button id="lockgo">Go!</button><p id="lockmsg" style="font-size:3rem;min-height:4rem;color:#a03020"></p></div>
 <script>
 (function(){
   var oops=function(t){document.getElementById('oops').style.display='flex';document.getElementById('oopsmsg').textContent=t;};

@@ -1,0 +1,159 @@
+// What each player is doing: walking, placing things, drawing coaster track, waiting for a ride, riding.
+import * as THREE from '../lib/three.module.js';
+import { ITEMS, GW, GH, GATE, CELL, wx, wz, cellX, cellZ } from './data.js';
+import { at, money } from './sim.js';
+import { pairOf } from './view.js';
+import { newFrame } from './rails.js';
+import { idle, buzz } from './input.js';
+import { DEFAULT_LOOK } from './models.js';
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), M = new THREE.Matrix4(), fr = newFrame(), P3 = new THREE.Vector3();
+const EDGE_X = GW * CELL / 2 - 1.2, EDGE_Z = GH * CELL / 2 - 1.2;
+export const key = (b, t) => `<span><b class="${b.toLowerCase()}">${b === 'S' ? '●' : b}</b>${t}</span>`;
+
+export class Player {
+  constructor(G, n) { this.G = G; this.n = n; this.dev = null; this.d = idle(); this.look = { ...DEFAULT_LOOK[n] }; this.cam = null; this.fresh(); }
+  fresh() { // back to standing at the gate
+    Object.assign(this, { x: this.n ? 2.5 : -2.5, z: wz(GATE[1]) - 15, y: 0, vx: 0, vz: 0, vy: 0, yaw: Math.PI, work: false, mode: 'walk', panel: null, tool: null, b: null, end: 'F', ride: null, on: false, near: null, err: '', errT: 0, stuck: 0, hands: 0, camMode: 0, acc: 0, hopT: 0, snap: true });
+  }
+  get joined() { return this.dev !== null; }
+  get mate() { const o = this.G.players[1 - this.n]; return o.joined ? o : null; }
+  buzz(ms, s) { buzz(this.d, ms, s); }
+  fail(msg, quiet) { if (this.errT < 1.2 || this.err !== msg) { this.err = msg; if (!quiet) { this.G.sound.play('no'); this.buzz(90, 0.3); } } this.errT = 2.6; }
+
+  update(dt) {
+    const d = this.d; if (this.errT > 0) this.errT -= dt; this.work = false; if (this.b && !this.G.p.things.has(this.b.id)) { this.b = null; if (this.mode === 'draw') this.mode = 'walk'; }
+    if (this.panel) { this.move(0, 0, dt); this.G.ui.input(this, d); }
+    else this[this.mode === 'ride' ? 'aboard' : this.mode](dt, d);
+    const v = this.G.view, n = this.n; if (this.mode !== 'place' && this.mode !== 'draw') v.ghost(n, null);
+    const ringed = this.panel ? this.panel.b : this.mode === 'walk' ? this.near : null; v.ring(n, ringed && this.G.p.things.has(ringed.id) ? ringed : null);
+  }
+
+  // ---------- Walking ----------
+  move(x, y, dt, run) {
+    const sp = run ? 14 : 8.5, k = Math.min(1, dt * 12); this.vx += (x * sp - this.vx) * k; this.vz += (y * sp - this.vz) * k; this.x += this.vx * dt; this.z += this.vz * dt;
+    if (Math.hypot(this.vx, this.vz) > 0.6) { const a = Math.atan2(this.vx, this.vz) - this.yaw; this.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 14); }
+    if (this.y > 0 || this.vy > 0) { this.vy -= 24 * dt; this.y += this.vy * dt; if (this.y <= 0) { this.y = 0; this.vy = 0; this.G.view.puff(this.x, 0.2, this.z, 0xf3e6c8, 4, 0.3, 0.8, 0.4); } }
+    if (this.mode === 'walk') this.bump(dt); this.x = clamp(this.x, -EDGE_X, EDGE_X); this.z = clamp(this.z, -EDGE_Z, EDGE_Z);
+  }
+  bump(dt) {
+    const p = this.G.p, cx = cellX(this.x), cz = cellZ(this.z), seen = new Set(); let inside = false;
+    for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+      const g = at(p, i, j); if (g <= 0 || seen.has(g)) continue; seen.add(g); const b = p.things.get(g); if (!b || b.type === 'flowers') continue;
+      if (b.q || b.type === 'fountain') { const hx = b.w * 2 + 0.2, hz = b.d * 2 + 0.2, dx = this.x - b.x, dz = this.z - b.z, ox = hx - Math.abs(dx), oz = hz - Math.abs(dz); if (ox <= 0 || oz <= 0) continue; const o = Math.min(ox, oz), m = o < 0.7 ? o : Math.min(o, 14 * dt); if (o > 0.7) inside = true; if (ox < oz) this.x += (dx < 0 ? -m : m); else this.z += (dz < 0 ? -m : m); }
+      else { const r = b.wild ? 0.9 : b.it.near || b.type === 'lamp' ? 0.7 : 1.2, dx = this.x - b.x, dz = this.z - b.z, q = Math.hypot(dx, dz) || 0.01; if (!b.wild && q < r) { this.x += dx / q * (r - q); this.z += dz / q * (r - q); } }
+    }
+    this.stuck = inside ? this.stuck + dt : 0; if (this.stuck > 1.5) { const i = p.nearPath(this.x, this.z); this.x = wx(i % GW); this.z = wz(i / GW | 0); this.stuck = 0; }
+  }
+  findNear() {
+    let best = null, bd = 2.7; for (const b of this.G.p.list) { if (!b.q) continue; const d = Math.hypot(Math.max(0, Math.abs(this.x - b.x) - b.w * 2), Math.max(0, Math.abs(this.z - b.z) - b.d * 2)) - (b.broken ? 0.6 : 0); if (d < bd) { bd = d; best = b; } } this.near = best;
+  }
+  // Something my partner is doing that I can join with RB.
+  invite() {
+    const o = this.mate; if (!o) return null; if (o.mode === 'draw' && o.b && !(this.mode === 'draw' && this.b === o.b)) return { b: o.b, kind: 'draw' }; if ((o.mode === 'ride' || o.mode === 'wait') && o.ride && this.ride !== o.ride) return { b: o.ride, kind: 'ride' }; return null;
+  }
+  accept(v) { this.G.sound.play('ok'); if (v.kind === 'ride') this.go(v.b); else this.startDraw(v.b, this.mate.end === 'F' ? 'B' : 'F'); }
+  walk(dt, d) {
+    const G = this.G, p = G.p; this.move(d.x, d.y, dt, d.B || d.LT || d.RT); this.findNear(); const b = this.near;
+    for (const l of p.litter) if (Math.abs(l.x - this.x) < 1.5 && Math.abs(l.z - this.z) < 1.5 && this.y < 1) { p.sweep(l); G.sound.play('sweep'); G.view.puff(l.x, 0.4, l.z, 0xffffff, 5, 0.25, 1.6, 0.5); this.swept = (this.swept || 0) + 1; break; }
+    if (d.hit.X) return G.ui.open(this, 'build'); if (d.hit.Y) return G.ui.open(this, 'book'); const v = this.invite(); if (v && d.hit.RB) return this.accept(v);
+    if (b && b.broken && d.A) { this.work = true; this.fixT = (this.fixT || 0) - dt; if (this.fixT <= 0) { this.fixT = 0.28; G.sound.play('fix'); this.buzz(60, 0.35); G.view.puff(b.x + (this.x - b.x) * 0.8, 1.6, b.z + (this.z - b.z) * 0.8, 0xffd23f, 3, 0.2, 2, 0.4); } if (p.repair(b, dt / 3)) { G.sound.play('good'); G.view.confetti(b.x, 3, b.z, 30); } return; }
+    if (d.hit.A) { if (b && b.type === 'coaster' && !b.open) return this.startDraw(b, this.mate && this.mate.mode === 'draw' && this.mate.b === b && this.mate.end === 'F' ? 'B' : 'F'); if (b && !b.broken) return G.ui.open(this, 'thing', b); this.hop(); }
+  }
+  hop() { // a hop near guests makes them smile
+    if (this.y > 0) return; this.vy = 8.5; this.y = 0.01; const G = this.G, p = G.p; G.sound.play('hop');
+    for (const g of p.guests) if (g.state !== 'ride' && Math.hypot(g.x - this.x, g.z - this.z) < 5 && !(g.waved > p.time - 40)) { g.waved = p.time; p.mood(g, 4); g.thought = `Hi, ${this.n ? 'pink' : 'blue'} builder!`; g.icon = 'heart'; g.show = 4; }
+  }
+
+  // ---------- Placing ----------
+  startPlace(type) { this.panel = null; this.mode = 'place'; this.tool = type; this.chk = null; this.turned = false; this.rot = this.rot || 0; this.spotK = ''; this.last = ''; this.err = ''; this.errT = 0; }
+  spot() { // which squares the thing would cover
+    const p = this.G.p, t = this.tool, cx = clamp(cellX(this.x), 0, GW - 1), cz = clamp(cellZ(this.z), 0, GH - 1), it = ITEMS[t]; if (t === 'path' || t === 'clear') return [cx, cz, 1, 1, 0];
+    if (it.cat === 'nature') { const [w, d] = p.size(t, this.rot); return [clamp(cx - (w - 1 >> 1), 0, GW - w), clamp(cz - d, 0, GH - d), w, d, this.rot]; }
+    // Rides and stalls hop to the nearest free place in front of the builder, turned to face a path.
+    const face = Math.round(this.yaw / (Math.PI / 4)), k = [t, cx, cz, face, this.turned ? this.rot : '-', p.pathV, p.thingV].join(); if (this.spotK === k) return this.spotV; this.spotK = k;
+    const fx = Math.sin(face * Math.PI / 4), fz = Math.cos(face * Math.PI / 4); let best = null, bs = 1e9;
+    for (let r = 0; r < 4; r++) {
+      if (this.turned && r !== this.rot) continue; const [w, d] = p.size(t, r), reach = 0.7 + (Math.abs(fx) * w + Math.abs(fz) * d) / 2, X = cx + fx * reach, Z = cz + fz * reach, x0 = Math.round(X - (w - 1) / 2), z0 = Math.round(Z - (d - 1) / 2);
+      for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+        const x = x0 + i, z = z0 + j; if (x < 0 || z < 0 || x + w > GW || z + d > GH) continue; let s = Math.hypot(x + (w - 1) / 2 - X, z + (d - 1) / 2 - Z) + (r === 0 ? 0 : 0.15); if (s >= bs) continue; if (!p.touches(t, x, z, r)) s += 2.4; if (s >= bs || !p.check(t, x, z, r).ok) continue; bs = s; best = [x, z, w, d, r];
+      }
+    }
+    if (!best) { const r = this.rot, [w, d] = p.size(t, r); best = [clamp(Math.round(cx + fx * (w / 2 + 0.7) - (w - 1) / 2), 0, GW - w), clamp(Math.round(cz + fz * (d / 2 + 0.7) - (d - 1) / 2), 0, GH - d), w, d, r]; } else this.rot = best[4];
+    return this.spotV = best;
+  }
+  place(dt, d) {
+    const G = this.G, p = G.p, t = this.tool; this.move(d.x, d.y, dt, d.LT || d.RT); if (d.hit.B) { this.mode = 'walk'; G.sound.play('back'); return; } if (d.hit.X) { this.mode = 'walk'; return G.ui.open(this, 'build'); }
+    if (t !== 'path' && t !== 'clear' && (d.hit.RB || d.hit.LB)) { this.rot = (this.rot + (d.hit.RB ? 3 : 1)) % 4; this.turned = true; G.sound.play('move'); }
+    const [cx, cz, w, h, rot] = this.spot(), X = wx(cx + (w - 1) / 2), Z = wz(cz + (h - 1) / 2), id = cx + ',' + cz, it = ITEMS[t]; let c;
+    if (t === 'clear') { const g = at(p, cx, cz), b = g > 0 ? p.things.get(g) : null; c = { ok: !!g, b, path: g < 0, cost: b ? -p.refund(b) : g < 0 ? -5 : 0, msg: g ? '' : 'Nothing here to remove' }; if (b && b.q && p.time - b.born > 25) c = { ok: false, msg: `Sell the ${b.name} from its own menu` }; }
+    else c = p.check(t, cx, cz, rot);
+    this.chk = c; if (t === 'path' && at(p, cx, cz) < 0) c.quiet = true;
+    const warn = c.ok && it && (it.cat === 'ride' || it.cat === 'shop') && !p.touches(t, cx, cz, rot); this.tip = warn ? 'Not touching a path yet' : '';
+    G.view.ghost(this.n, t, X, Z, w, h, rot, c.ok || c.quiet, it && (it.cat === 'ride' || it.cat === 'shop' || t === 'bench'));
+    const many = !it || it.cat === 'path' || it.cat === 'nature'; if (d.A && (d.hit.A || many && this.last !== id)) {
+      this.last = id;
+      if (t === 'clear') { if (!c.ok) { if (d.hit.A || c.b) this.fail(c.msg); return; } const v = p.clear(cx, cz); if (v === null) return; G.sound.play('sell'); G.view.dust(X, Z); this.buzz(60, 0.3); return; }
+      if (!c.ok) { if (d.hit.A || !c.quiet && !many) this.fail(c.msg); else if (!c.quiet) this.fail(c.msg, true); return; }
+      const r = p.build(t, cx, cz, rot); if (!r.ok) return this.fail(r.msg); G.view.dust(X, Z, w, h); G.sound.play(t === 'path' ? 'path' : it.cat === 'nature' ? 'plant' : 'build'); this.buzz(it.cat === 'ride' ? 260 : 60, it.cat === 'ride' ? 0.7 : 0.3);
+      if (many) return; if (t === 'coaster') return this.startDraw(r.b, 'F'); this.mode = 'walk'; if (!r.b.ent) G.toast(`Now lay a path from the ${r.b.name} to the gate`, 'info');
+    }
+    if (!d.A) this.last = '';
+  }
+
+  // ---------- Drawing track ----------
+  startDraw(b, end) { const G = this.G; this.off(); this.panel = null; if (b.open) G.p.reopenTrack(b); this.mode = 'draw'; this.b = b; this.end = end; this.acc = 0; this.err = ''; this.errT = 0; this.snap = true; this.info = null; this.infoT = 0; }
+  draw(dt, d) {
+    const G = this.G, p = G.p, b = this.b, mate = this.mate && this.mate.mode === 'draw' && this.mate.b === b ? this.mate : null; if (!b || b.open) { this.mode = 'walk'; return; }
+    const stop = () => { this.mode = 'walk'; const h = p.head(b, this.end); this.x = h.x; this.z = h.z; this.y = 0; this.snap = true; };
+    if (d.hit.RB) { G.sound.play('back'); stop(); return; }
+    if (d.hit.LB) { const e = this.end === 'F' ? 'B' : 'F'; if (mate) this.fail(`Player ${mate.n + 1} is building the other end`); else { this.end = e; this.snap = true; G.sound.play('ok'); } }
+    if (d.hit.X) { if (this.end === 'B') this.fail('Loops go on the front end. Press LB'); else { const why = p.drawLoop(b); if (why) this.fail(why); else { G.sound.play('goal'); this.buzz(300, 0.7); } } }
+    if (d.hit.Y) { const why = p.finish(b); if (why) this.fail(why); else { G.sound.play('goal'); this.buzz(500, 0.9); if (this.mate) this.mate.buzz(500, 0.9); const h = p.station(b).out; for (const e of [-8, 0, 8]) G.view.confetti(b.x + e, 5, b.z, 70); if (mate) { mate.mode = 'walk'; mate.x = b.x; mate.z = b.z + 7; mate.snap = true; } this.mode = 'walk'; this.x = h.x; this.z = h.z + 4; this.snap = true; G.ui.open(this, 'made', b); return; } }
+    const go = d.A || d.RT, back = d.B || d.LT; this.acc += (go || back ? (back ? 22 : 14) : 0) * dt; if (!go && !back) this.acc = 0; let moved = 0, why = '';
+    while (this.acc >= 1) { this.acc--; if (back) { if (!p.undraw(b, this.end)) { this.acc = 0; break; } moved++; } else { why = p.draw(b, this.end, d.x, -d.y); if (why) { this.acc = 0; break; } moved++; } }
+    if (why) this.fail(why, this.errT > 0.6); if (moved) { this.tickT = (this.tickT || 0) - dt; if (this.tickT <= 0) { this.tickT = 0.09; G.sound.play('track', p.head(b, this.end).y); } }
+    const h = p.head(b, this.end); this.x = h.x; this.z = h.z; this.infoT -= dt; if (this.infoT <= 0) { this.infoT = 0.25; this.info = { high: h.y, v: this.end === 'F' ? p.headSpeed(b) : 0, cost: b.spent, len: b.F.length + b.B.length }; }
+    G.view.ghost(this.n, 'path', h.x, h.z, 0.7, 0.7, 0, this.errT < 1, false); const s = p.station(b), T = this.end === 'F' ? s.in : s.out; this.home = [T.x, T.y, T.z];
+  }
+
+  // ---------- Riding ----------
+  go(b) { // ask to get on
+    const G = this.G; this.panel = null; if (!b.open) return this.fail('It is not open yet'); if (b.broken) return this.fail('It is broken. Fix it first'); if (G.paused) G.pause(false); this.off(); this.mode = 'wait'; this.ride = b; this.camMode = 0; const o = this.mate; if (o && o.ride === b && b.state === 'load') b.hold = Math.max(b.hold || 0, 1.5);
+  }
+  wait(dt, d) {
+    const G = this.G, b = this.ride; this.move(0, 0, dt); if (!G.p.things.has(b.id) || b.broken || !b.open) { this.off(); this.mode = 'walk'; return this.fail(b.broken ? 'Oh no, it broke down' : 'The ride has gone'); } if (d.hit.B) { this.off(); this.mode = 'walk'; return; }
+    b.hurry = true; if (b.state !== 'load') return; const o = this.mate, free = o && o.mode === 'walk' && !o.panel;
+    b.players = Math.min(2, b.players + 1); if (b.riders.length > b.it.cap - b.players) { const g = b.riders.pop(); G.p.release(g, b); g.cash += b.price; G.p.pay(-b.price, 'rides', b); }
+    b.hold = o && o.ride === b ? 1.2 : free ? 7 : 1.2; b.t = 0; b.hurry = !!(o && o.mode === 'wait' && o.ride === b); this.on = true; this.mode = 'ride'; G.view.riding[this.n] = b; G.p.flags.rode = true; this.snap = true; this.goes = 0; this.was = 'load'; G.sound.play('train'); if (free && !(o && o.ride === b)) G.toast(`Player ${this.n + 1} is on the ${b.name}. Press RB to join in!`, 'info');
+  }
+  aboard(dt, d) {
+    const G = this.G, b = this.ride; if (!G.p.things.has(b.id) || b.broken || !b.open) { const m = b.broken ? 'It broke down! Everyone off' : 'The ride has closed'; this.off(); this.mode = 'walk'; return this.fail(m); }
+    if (d.hit.B) { this.off(); this.mode = 'walk'; G.sound.play('back'); return; } if (d.hit.X) { this.camMode = (this.camMode + 1) % (b.track ? 4 : 3); if (this.mate && this.mate.ride === b) this.mate.camMode = this.camMode; G.sound.play('move'); }
+    if (d.hit.RB) { const v = this.invite(); if (v) return this.accept(v); }
+    if (b.state !== this.was) { if (b.state === 'load') this.goes++; else G.sound.play('train'); this.was = b.state; }
+    let thrill = 0; if (b.track && b.state === 'run') { const f = b.track.frame(b.s, fr); thrill = f.tan.y < -0.3 && b.v > 7 ? 1 : b.track.P && f.up.y < 0.2 ? 1 : 0; if (f.tan.y > 0.12 && b.v < 7) { this.clk = (this.clk || 0) - dt; if (this.clk <= 0) { this.clk = 0.16; G.sound.play('click'); } } } else if (b.type === 'drop' && b.state === 'run' && this.dy < -4) thrill = 1; else if (b.type === 'ship' && b.state === 'run' && Math.abs(this.dy || 0) > 7) thrill = 1;
+    if (thrill && !this.wasT) { this.buzz(700, 0.75); if (!(G.whee > G.time)) { G.whee = G.time + 1.6; G.sound.play('whee'); } } this.wasT = thrill; if (d.hit.A && !(G.whee > G.time)) { G.whee = G.time + 1; G.sound.play('whee'); } const up = d.A || thrill ? 1 : 0; this.hands += (up - this.hands) * Math.min(1, dt * 7);
+  }
+  off() { // get off, or stop waiting
+    const b = this.ride, G = this.G; if (!b) return; if (this.on) { b.players = Math.max(0, b.players - 1); const s = b.rot * Math.PI / 2, w = (b.rot & 1 ? b.w : b.d) * 2 + 1.5, k = this.n ? 1.2 : -1.2; if (b.ent) { this.x = b.ent.x + k * 0.6; this.z = b.ent.z; const dx = wx(b.ent.cx) - b.ent.x, dz = wz(b.ent.cz) - b.ent.z, l = Math.hypot(dx, dz) || 1; this.x += dx / l * 2.2; this.z += dz / l * 2.2; } else { this.x = b.x + Math.sin(s) * w + Math.cos(s) * k; this.z = b.z + Math.cos(s) * w - Math.sin(s) * k; } this.y = 0; this.yaw = s; this.snap = true; }
+    G.view.riding[this.n] = null; this.on = false; this.ride = null; this.hands = 0; const o = this.mate; b.hurry = !!(o && o.mode === 'wait' && o.ride === b); G.view.builders[this.n].stand();
+  }
+  // Put the 3D character where the player is.
+  show(dt) {
+    const v = this.G.view, g = v.builders[this.n], b = this.ride; if (!this.joined) { g.g.visible = false; v.arrow(this.n, false); return; } g.g.visible = true;
+    if (this.mode === 'draw' && this.b) { const h = this.G.p.head(this.b, this.end); this.y = h.y + 0.35; this.yaw = h.w; this.vx = this.vz = 0; this.x = h.x + Math.cos(h.w) * 2.4; this.z = h.z - Math.sin(h.w) * 2.4; g.pose(this, dt); v.arrow(this.n, true, this.home ? this.home[0] : h.x, this.home ? this.home[1] : h.y, this.home ? this.home[2] : h.z, 2.2); return; }
+    if (this.on && b) { const m = v.seat(b, pairOf(b)[this.n], M); if (m) { g.sit(m, this.hands); P3.setFromMatrixPosition(m); this.dy = dt > 0 && this.py !== undefined ? (P3.y - this.py) / dt : 0; this.py = P3.y; this.seatAt = this.seatAt || new THREE.Matrix4(); this.seatAt.copy(m); } else { g.g.visible = false; this.seatAt = null; } v.arrow(this.n, !!m, P3.x, P3.y, P3.z); return; }
+    this.py = undefined; g.pose(this, dt); v.arrow(this.n, true, this.x, this.y, this.z);
+  }
+  // The line of button help at the bottom of this player's side.
+  help() {
+    const p = this.G.p, d = this.d, L = []; if (this.panel) return ''; const say = this.errT > 0 ? `<i class="err">${this.err}</i>` : '';
+    if (this.mode === 'walk') { const b = this.near, v = this.invite(); if (v) L.push(key('RB', v.kind === 'ride' ? `Ride the ${v.b.name} too` : 'Help build the track')); L.push(b ? b.broken ? key('A', `Hold to fix the ${b.name}`) : b.type === 'coaster' && !b.open ? key('A', `Carry on building ${b.name}`) : key('A', b.name) : key('A', 'Hop')); L.push(key('X', 'Build'), key('Y', 'Park book')); if (!v) L.push(key('B', 'Run')); if (b && b.broken && b.fix > 0) L.unshift(`<i class="bar"><u style="width:${b.fix * 100}%"></u></i>`); }
+    else if (this.mode === 'place') { const c = this.chk || {}, t = this.tool, it = ITEMS[t]; L.push(t === 'clear' ? `<i class="${c.ok ? 'ok' : 'dim'}">${c.ok ? (c.path ? 'Path' : c.b.name) + (c.cost < 0 ? `: get ${money(-c.cost)} back` : '') : c.msg || ''}</i>` : `<i class="${c.ok ? 'ok' : c.quiet ? 'dim' : 'err'}">${c.ok ? `${it.name} ${money(c.cost)}${this.tip ? '. ' + this.tip : ''}` : c.msg || ''}</i>`); L.push(key('A', t === 'clear' ? 'Hold to remove' : it.cat === 'path' ? 'Hold to lay path' : it.cat === 'nature' ? 'Place (or hold)' : 'Build it')); if (t !== 'path' && t !== 'clear') L.push(key('RB', 'Turn')); L.push(key('X', 'Menu'), key('B', 'Done')); return L.join(''); }
+    else if (this.mode === 'draw') { const i = this.info || {}; L.push(`<i class="ok">${Math.round((i.high || 0) * 3.28)} ft high${this.end === 'F' ? `, ${Math.round((i.v || 0) * 2.24)} mph` : ''}, ${money(i.cost || 0)} so far</i>`, key('A', 'Hold to build'), key('S', 'Steer, climb, dive'), key('B', 'Take back')); if (this.end === 'F') L.push(key('X', 'Loop')); L.push(key('Y', 'Join it up')); if (!(this.mate && this.mate.mode === 'draw' && this.mate.b === this.b)) L.push(key('LB', 'Other end')); L.push(key('RB', 'Finish later')); }
+    else if (this.mode === 'wait') L.push(`Waiting to get on the ${this.ride.name}…`, key('B', 'Never mind'));
+    else if (this.mode === 'ride') { const v = this.invite(); L.push(key('A', 'Hands up!'), key('X', 'Change view'), key('B', 'Get off')); if (v) L.unshift(key('RB', v.kind === 'ride' ? `Ride the ${v.b.name} too` : 'Help build the track')); }
+    return say + L.join('');
+  }
+}

@@ -199,7 +199,7 @@ export class Park {
     if (g.happy < 14) { this.think(g, 'I want to go home', 'sad', true); this.flags.unhappy = (this.flags.unhappy || 0) + 1; return this.leave(g); }
     if (g.energy < 8 || g.cash < 4) { this.think(g, g.happy > 65 ? 'What a great day out!' : 'Time to go home', g.happy > 65 ? 'heart' : 'home', true); return this.leave(g); }
     const near = need => { let best = null, bs = 1e9; for (const b of this.list) if (b.it.need === need && b.ent && b.q.length < 8) { const d = this.field(b)[at]; if (d < 0) continue; const s = d + b.q.length * 2 + Math.max(0, b.price - b.it.price) * 4; if (b.price <= Math.min(g.cash, this.worth(b)) && s < bs) { bs = s; best = b; } } return best; };
-    for (const [need, lim, text, icon] of [['loo', 62, 'I really need the toilet!', 'loo'], ['thirst', 60, "I'm thirsty", 'drink'], ['hunger', 60, "I'm hungry", 'food']]) if (g[need] > lim) { const b = near(need); if (b) { g.dest = b.id; return; } if (R() < 0.5) this.think(g, text, icon); this.mood(g, -2.2); }
+    for (const [need, lim, text, icon] of [['loo', 62, 'I really need a restroom!', 'loo'], ['thirst', 60, "I'm thirsty", 'drink'], ['hunger', 60, "I'm hungry", 'food']]) if (g[need] > lim) { const b = near(need); if (b) { g.dest = b.id; return; } if (R() < 0.5) this.think(g, text, icon); this.mood(g, -2.2); }
     if (g.sick > 60) { this.think(g, 'I feel a bit sick', 'sick'); g.wander = 5; g.dest = 0; return; }
     if (!g.gift && g.happy > 72 && R() < 0.16) { const b = near('gift'); if (b) { g.dest = b.id; return; } }
     if (g.happy < 90 && R() < 0.12) { const b = near('treat'); if (b) { g.dest = b.id; return; } }
@@ -213,7 +213,7 @@ export class Park {
     }
     if (best) { g.dest = best.id; return; }
     g.wander = 4 + (R() * 4 | 0); g.dest = 0; this.mood(g, -2.5);
-    if (R() < 0.6) { if (dear) this.think(g, `The ${dear.name} costs too much`, 'money'); else if (full) this.think(g, `The queue for the ${full.name} is too long`, 'wait'); else if (scary) this.think(g, `The ${scary.name} looks too scary`, 'scared'); else this.think(g, 'I want more things to do', 'bored'); }
+    if (R() < 0.6) { if (dear) this.think(g, `The ${dear.name} costs too much`, 'money'); else if (full) this.think(g, `The line for the ${full.name} is too long`, 'wait'); else if (scary) this.think(g, `The ${scary.name} looks too scary`, 'scared'); else this.think(g, 'I want more things to do', 'bored'); }
   }
   qMax(b) { return b.it.cat === 'ride' ? Math.min(Math.round(b.it.cap * 1.8), Math.floor((b.w + b.d) * 8 / 0.95) - 2) : 8; }
   queueSpot(b, i) { return spot(b, b.ent.s + 0.6 + i * 0.95); }
@@ -233,7 +233,7 @@ export class Park {
     const opts = []; for (const [ddx, ddz] of D4) { if (!inside(x + ddx, z + ddz)) continue; const j = i + ddx + ddz * GW; if (this.grid[j] !== PATH) continue; if (f ? f[j] === f[i] - 1 : j !== g.from) opts.push(j); }
     g.from = i; if (opts.length) g.to = opts[this.R() * opts.length | 0]; else { const back = D4.map(([a, c]) => inside(x + a, z + c) ? i + a + c * GW : -1).filter(j => j >= 0 && this.grid[j] === PATH); g.to = back.length ? back[0] : i; }
   }
-  join(g, b) { if (b.q.length >= this.qMax(b)) { g.dest = 0; this.mood(g, -2); this.think(g, 'That queue is too long', 'wait'); g.wander = 2; g.from = g.to; g.t = 0.5; return; } g.state = 'queue'; g.wait = 0; b.q.push(g); }
+  join(g, b) { if (b.q.length >= this.qMax(b)) { g.dest = 0; this.mood(g, -2); this.think(g, 'That line is too long', 'wait'); g.wander = 2; g.from = g.to; g.t = 0.5; return; } g.state = 'queue'; g.wait = 0; b.q.push(g); }
   serve(g, b) {
     if (g.cash < b.price) { this.release(g, b); return; } this.spend(g, b, b.price, 'shops'); if (b.it.stock) this.pay(-b.it.stock, 'stock', b); b.served++;
     const n = b.it.need, good = b.price <= b.it.price;
