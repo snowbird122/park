@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Theme Park speed test</title>
+<style>
+html{font-size:calc(100vh / 108)}
+html,body{margin:0;height:100%;background:#58b4f5;overflow:hidden;font-family:'Trebuchet MS',Verdana,sans-serif;color:#3b2f56}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+.full{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:3}
+.card{background:#fffaf0;border:.6rem solid #5a55e0;border-radius:4rem;padding:3.4rem 6rem;box-shadow:0 1.2rem 0 #3f3ba8,0 2rem 5rem #0005}
+h1{font-size:8.4rem;margin:0 0 1rem;color:#5a55e0;line-height:1}
+.card p{font-size:3.6rem;margin:1.4rem 0;line-height:1.3}
+.key{background:#fff0c2;border-radius:2rem;padding:1.6rem 3rem}
+b.a,b.b,b.x,b.y,b.s{display:inline-block;min-width:4.6rem;height:4.6rem;line-height:4.6rem;border-radius:50%;color:#fff;text-align:center;margin-right:.8rem}
+b.a{background:#3fa648}b.b{background:#d8443c}b.x{background:#2f7fd8}b.y{background:#d99a12}b.s{background:#6b6780}
+#title{justify-content:flex-end;padding-bottom:5rem;box-sizing:border-box}
+#help{position:fixed;left:50%;transform:translateX(-50%);bottom:3rem;display:none;gap:4rem;background:#fffaf0;border-radius:4rem;padding:1.2rem 3.6rem;font-size:3rem;white-space:nowrap;box-shadow:0 .6rem 0 #0003;z-index:2}
+#say,#testing{position:fixed;left:50%;transform:translateX(-50%);top:4rem;background:#3b2f56;color:#fff;border-radius:3rem;padding:1.4rem 4rem;font-size:3.6rem;z-index:4;text-align:center}
+#say{opacity:0;transition:opacity .4s}#testing{display:none}#testing small{display:block;font-size:2.6rem;opacity:.85}
+#bar{position:fixed;left:50%;top:0;bottom:0;width:.8rem;margin-left:-.4rem;background:#fffaf0;display:none;z-index:1}
+table{font-size:3rem;border-spacing:0 .5rem;margin:0 auto}td,th{padding:.5rem 2.4rem;text-align:right}td:first-child{text-align:left}th{font-size:2.4rem;color:#6b6780}
+tr.good td{background:#dcf5d3}tr.mid td{background:#fff0c2}tr.bad td{background:#ffd9d3}
+#tech{font-size:2rem!important;color:#6b6780}#verdict{font-size:4.6rem;font-weight:bold;color:#5a55e0;margin-top:0}
+#lock,#oops,#loading{background:radial-gradient(#fff3c9,#7cc8f7)}
+#lockin{font-size:5rem;padding:1.4rem 3rem;border-radius:4rem;border:.6rem solid #5a55e0;text-align:center;width:46rem;outline:none}
+#lockgo{font-size:4.6rem;font-weight:bold;padding:1.2rem 5rem;margin-top:2.4rem;border-radius:4rem;border:0;background:#3fa648;color:#fff}
+#lock{z-index:9}#oops{z-index:8}#loading{display:flex;z-index:7}
+</style></head><body>
+<canvas id="view"></canvas><div id="bar"></div>
+<div id="title" class="full"><div class="card"><h1>Theme Park speed test</h1>
+<p class="key"><b>On Xbox:</b> hold the Menu button (≡) and choose <b>"Use game controls"</b></p>
+<p>Then each of you press <b class="a">A</b> to join</p></div></div>
+<div id="help"></div><div id="say"></div>
+<div id="testing"><span id="testmsg"></span><small>Hands off for about a minute. B stops the test.</small></div>
+<div id="results" class="full"><div class="card" style="padding:2.6rem 4rem"><p id="verdict"></p><table id="rows"></table><p id="tech"></p><p>Take a photo of this screen for Claude. Press <b class="a">A</b> to go back.</p></div></div>
+<div id="loading" class="full"><h1>Building the park…</h1></div>
+<div id="oops" class="full"><div class="card"><h1>Uh oh</h1><p id="oopsmsg"></p><p>Please send Claude a photo of this screen.</p></div></div>
+<div id="lock" class="full"><h1>Theme Park</h1><p style="font-size:3.4rem">Type the password to come in</p><input id="lockin" type="password" autocomplete="off"><button id="lockgo">Go!</button><p id="lockmsg" style="font-size:3rem;min-height:4rem;color:#a03020"></p></div>
+<script>
+(function(){
+  var oops=function(t){document.getElementById('oops').style.display='flex';document.getElementById('oopsmsg').textContent=t;};
+  addEventListener('error',function(e){oops('Something broke: '+(e.message||'a file did not load'));},true);
+  addEventListener('unhandledrejection',function(e){oops('Something broke: '+(e.reason&&e.reason.message||e.reason));});
+  var HASH=303575316,KEY='park-pass',ok=false;
+  function fnv(s){var h=0x811c9dc5,b=unescape(encodeURIComponent(s));for(var i=0;i<b.length;i++){h^=b.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}return h>>>0;}
+  try{ok=localStorage.getItem(KEY)===String(HASH);}catch(e){}
+  if(ok)return;
+  window.__locked=true;
+  var box=document.getElementById('lock'),inp=document.getElementById('lockin');box.style.display='flex';setTimeout(function(){inp.focus();},50);
+  function go(){if(fnv(inp.value.trim().toLowerCase())===HASH){try{localStorage.setItem(KEY,String(HASH));}catch(e){}inp.blur();box.style.display='none';window.__locked=false;}else{document.getElementById('lockmsg').textContent='Not quite! Try again.';inp.value='';inp.focus();}}
+  document.getElementById('lockgo').onclick=go;
+  inp.addEventListener('keydown',function(e){e.stopPropagation();if(e.key==='Enter')go();});
+})();
+</script>
+<script type="module" src="js/main.js"></script>
+</body></html>
