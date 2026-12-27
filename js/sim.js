@@ -16,7 +16,7 @@ export class Park {
     this.R = rng(seed); this.seed = seed; this.grid = new Int32Array(N); this.things = new Map(); this.list = []; this.nextId = 1; this.guests = []; this.staff = []; this.litter = []; this.events = [];
     this.cash = LOAN_START; this.loan = LOAN_START; this.day = 1; this.clock = 0; this.time = 0; this.entry = 8; this.rating = 50; this.happy = 65; this.red = 0; this.closed = false;
     this.today = books(); this.past = []; this.goals = {}; this.flags = {}; this.weather = 'sun'; this.wt = 240; this.arrive = 0; this.tick = 0; this.snaps = []; this.fields = new Map();
-    this.pathV = 1; this.thingV = 1; this.trackV = 1; this.low = new Float32Array(N).fill(99); this.pretty = new Float32Array(N); this.bins = new Uint8Array(N); this.seats = new Uint8Array(N); this.mess = new Uint8Array(N); this.maxGuests = 0;
+    this.pathV = 1; this.thingV = 1; this.trackV = 1; this.low = new Float32Array(N).fill(99); this.hold = new Float32Array(N).fill(99); this.hash = new Map(); this.pretty = new Float32Array(N); this.bins = new Uint8Array(N); this.seats = new Uint8Array(N); this.mess = new Uint8Array(N); this.maxGuests = 0;
     if (!bare) this.start();
   }
   start() {
@@ -43,9 +43,10 @@ export class Park {
       if (g === PATH) msg = msg || (type === 'path' ? 'There is already a path here' : 'There is a path in the way');
       else if (b && !b.wild) msg = msg || `The ${b.name} is in the way`;
       else if (this.low[idx(x, z)] < it.h + 1.2) msg = msg || 'Coaster track is in the way';
+      else if (this.hold[idx(x, z)] < it.h + 1.2) msg = msg || 'Leave room here for the coaster track';
     }
     if (!msg && type !== 'path' && z0gate(cx, cz, w, d)) msg = 'Keep the gate clear';
-    if (!msg && type === 'coaster') { const s = this.station({ rot, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2) }); if (!turnRoom(s.out) || !turnRoom(flip(s.in))) msg = 'Leave room for the track to turn at both ends'; }
+    if (!msg && type === 'coaster') { const b = { id: -1, rot, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2), F: [], B: [] }, s = this.station(b); if (!turnRoom(s.out) || !turnRoom(flip(s.in))) msg = 'Leave room for the track to turn at both ends'; else if (!this.ramp(b, 'F') || !this.ramp(b, 'B')) msg = 'Something blocks the way out for the track. Try another spot'; }
     if (!msg && this.cash < it.cost) msg = `You need ${money(it.cost)}`;
     return { ok: !msg, msg, cost: it.cost, cells };
   }
@@ -60,14 +61,15 @@ export class Park {
     for (const [x, z] of c.cells) { const g = this.grid[idx(x, z)]; if (g > 0) this.take(this.things.get(g)); }
     this.pay(-c.cost, 'build');
     if (type === 'path') { this.grid[idx(cx, cz)] = PATH; this.pathV++; } else c.b = this.put(type, cx, cz, rot);
-    if (type === 'coaster') { const b = c.b; b.paint = this.R() * PAINT.length | 0; b.name = this.coasterName(); b.F = []; b.B = []; b.L = []; b.track = null; this.indexTracks(); }
+    if (type === 'coaster') { const b = c.b; b.paint = this.R() * PAINT.length | 0; b.name = this.coasterName(); b.F = []; b.B = []; b.L = []; b.track = null; b.credit = b.used = 0; this.indexTracks(); }
     this.links(); return c;
   }
   coasterName() { const r = a => a[this.R() * a.length | 0]; let n; do n = `${r(COASTER_NAMES[0])} ${r(COASTER_NAMES[1])}`; while (this.list.some(b => b.name === n)); return n; }
   // Would it be next to a path?
   touches(type, cx, cz, rot) { const [w, d] = this.size(type, rot), p = (x, z) => inside(x, z) && this.grid[idx(x, z)] === PATH; for (let x = cx; x < cx + w; x++) if (p(x, cz - 1) || p(x, cz + d)) return true; for (let z = cz; z < cz + d; z++) if (p(cx - 1, z) || p(cx + w, z)) return true; return false; }
   take(b) { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) this.grid[idx(x, z)] = 0; this.things.delete(b.id); this.list.splice(this.list.indexOf(b), 1); this.fields.delete(b.id); this.thingV++; }
-  refund(b) { if (b.wild) return 0; const full = this.time - b.born < 25, v = b.spent || b.it.cost; return Math.round(full ? v : v * 0.5 * (b.age ? Math.max(0.4, 1 - b.age / 40) : 1)); }
+  refund(b) { if (b.wild) return 0; const full = this.time - b.born < 25, v = b.spent || b.it.cost; return Math.round(full ? v : v * this.keeps(b)); }
+  keeps(b) { return 0.5 * (b.age ? Math.max(0.4, 1 - b.age / 40) : 1); } // how much of its price a used thing still has
   // Removes whatever is on a square. Returns the refund, or null if there was nothing to take.
   clear(cx, cz) {
     if (!inside(cx, cz)) return null; const i = idx(cx, cz), g = this.grid[i]; if (!g) return null;
@@ -110,6 +112,8 @@ export class Park {
   indexTracks() { // where track is, for collisions and for building underneath
     this.low.fill(99); const H = this.hash = new Map();
     for (const b of this.list) if (b.type === 'coaster') { const add = (l, tag) => l.forEach((q, i) => { const k = (q.x >> 2) * 1000 + (q.z >> 2); let c = H.get(k); if (!c) H.set(k, c = []); c.push([q, b.id, tag, i]); for (const ox of [-BOX, BOX]) for (const oz of [-BOX, BOX]) { const x = cellX(q.x + ox), z = cellZ(q.z + oz); if (inside(x, z)) this.low[idx(x, z)] = Math.min(this.low[idx(x, z)], q.y); } }); add(this.stationPts(b), 'S'); add(b.F, 'F'); add(b.L, 'L'); add(b.B, 'B'); }
+    // Until a coaster is joined up, keep a way out of its station free at both ends.
+    this.hold.fill(99); for (const b of this.list) if (b.type === 'coaster' && !b.open && !b.L.length) for (const e of ['F', 'B']) if (!b[e].length) for (const q of this.ramp(b, e) || []) for (const ox of [-BOX, BOX]) for (const oz of [-BOX, BOX]) { const x = cellX(q.x + ox), z = cellZ(q.z + oz); if (inside(x, z)) this.hold[idx(x, z)] = Math.min(this.hold[idx(x, z)], q.y); }
     this.trackV++;
   }
   // Is this new track clear? skip(tag, index) ignores the bit it grows out of.
@@ -126,6 +130,11 @@ export class Park {
   }
   skipFor(b, end) { const n = b[end].length; return (tag, i) => (tag === end && i > n - 9) || (n < 9 && tag === 'S' && (end === 'F' ? i > 14 : i < 10)); }
   felling(pts) { for (const q of pts) if (q.y < 8) for (const ox of [-BOX, BOX]) for (const oz of [-BOX, BOX]) { const x = cellX(q.x + ox), z = cellZ(q.z + oz), t = inside(x, z) && this.things.get(this.grid[idx(x, z)]); if (t && t.wild) this.take(t); } }
+  // A clear stretch that climbs away from the end of the track and levels off above paths and stalls.
+  ramp(b, end) {
+    const skip = this.skipFor(b, end); for (const sx of [0, 0.5, -0.5, 1, -1]) { let h = this.head(b, end); const r = []; for (let i = 0; i < 32 && (i < 10 || Math.abs(h.p) > 0.04); i++) r.push(h = extend(h, sx, i < 10 ? 1 : 0)); if (!this.clearFor(b, r, skip) && turnRoom(h)) return r; }
+    return null;
+  }
   // Speed the train would have at the growing front end.
   headSpeed(b) { const p = this.stationPts(b).concat(b.F, [this.head(b, 'F')]); return speeds(p).v[p.length - 1]; }
   // Lays one metre. Returns '' or why not.
@@ -134,35 +143,51 @@ export class Park {
     if (!turnRoom(q)) { const l = extend(h, -1, sy), r = extend(h, 1, sy); q = sx <= 0 ? (turnRoom(l) ? l : r) : (turnRoom(r) ? r : l); } // steer away from the park edge by itself
     return this.lay(b, end, [q]);
   }
-  drawLoop(b) {
-    const h = this.head(b, 'F'); if (Math.abs(h.p) > 0.25) return 'Level out first, then loop';
-    if (this.headSpeed(b) < LOOP_SPEED) return 'Not fast enough for a loop. Make a bigger drop first'; return this.lay(b, 'F', loop({ ...h, p: 0 }));
+  drawLoop(b) { // levels out by itself first
+    let h = this.head(b, 'F'); const r = []; for (let i = 0; i < 24 && (Math.abs(h.p) > 0.02 || Math.abs(h.k) > 0.02); i++) r.push(h = extend(h, 0, 0));
+    const all = this.stationPts(b).concat(b.F, r, [h]); if (speeds(all).v[all.length - 1] < LOOP_SPEED) return 'Not fast enough for a loop. Make a bigger drop first'; return this.lay(b, 'F', r.concat(loop({ ...h, p: 0 })));
+  }
+  // Paying for track. Changing an older coaster gives part of its track back as credit for new track on the same ride.
+  charge(b, c) { const u = Math.min(b.credit, c); b.credit -= u; b.used += u; this.pay(u - c, 'build'); b.spent += c; }
+  giveBack(b, pts) {
+    const now = this.costOf(pts.filter(q => !q.old)), old = this.costOf(pts.filter(q => q.old)), u = Math.min(b.used, now), k = this.keeps(b);
+    b.used -= u; b.credit += u + old * (1 - k); b.spent -= now + old; this.pay(now - u + old * k, 'build');
   }
   lay(b, end, pts) {
     const why = this.clearFor(b, pts, this.skipFor(b, end)); if (why) return why;
-    const c = this.costOf(pts); if (this.cash < c) return 'You have run out of money';
-    this.pay(-c, 'build'); b.spent += c; b[end].push(...pts); this.felling(pts); this.indexTracks(); return '';
+    const c = this.costOf(pts); if (this.cash + b.credit < c) return `Out of money! Hold B to take some back, or press RB and borrow in the Park book`;
+    this.charge(b, c); b[end].push(...pts); this.felling(pts); this.indexTracks(); return '';
   }
-  undraw(b, end) { const l = b[end]; if (!l.length) return false; let pts = [l.pop()]; if (pts[0].loop) while (l.length && l[l.length - 1].loop) pts.push(l.pop()); const c = this.costOf(pts); this.pay(c, 'build'); b.spent -= c; this.indexTracks(); return true; }
-  // Finds a clear way to close the circuit, and opens the ride.
-  finish(b) {
-    if (b.F.length + b.B.length < 12) return 'Draw some more track first'; const F = b.F, B = b.B; let L = null, back = '';
-    // Try from where the track ends now. If that is boxed in, take a little off and try again.
-    search: for (const detours of [false, true]) for (const cut of [0, 8, 16, 28, 42, 60]) for (const end of ['F', 'B']) {
-      if (end === 'B' ? !cut || B.length < cut : F.length < cut) continue; let l = b[end], n = l.length - cut; while (n > 0 && cut && l[n].loop && l[n - 1].loop) n--;
-      b[end] = l.slice(0, n); if (cut < 28 || !detours) { if (cut) this.indexTracks(); const s1 = this.skipFor(b, 'F'), s2 = this.skipFor(b, 'B'); L = connect(this.head(b, 'F'), flip(this.head(b, 'B')), p => !this.clearFor(b, p, (t, i) => s1(t, i) || s2(t, i)) && !selfHit(p), rng(b.id * 77 + F.length), detours); }
-      if (L) { if (cut) back = l.slice(n); break search; } b[end] = l; if (cut) this.indexTracks();
+  undraw(b, end) { const l = b[end]; if (!l.length) return false; let pts = [l.pop()]; if (pts[0].loop) while (l.length && l[l.length - 1].loop) pts.push(l.pop()); this.giveBack(b, pts); this.indexTracks(); return true; }
+  // Looks for a clear way home from where the track ends now, climbing out over things if it has to.
+  route(b, ways, detours) {
+    const s1 = this.skipFor(b, 'F'), s2 = this.skipFor(b, 'B'), skip = (t, i) => s1(t, i) || s2(t, i), a = this.head(b, 'F'), z = this.head(b, 'B');
+    const rf = ways.some(w => w[0]) && this.ramp(b, 'F'), rb = ways.some(w => w[1]) && this.ramp(b, 'B');
+    for (const [f, e] of ways) {
+      if (f && !rf || e && !rb) continue; const A = f ? rf : [], Z = e ? rb.slice().reverse().map(flip) : [];
+      const L = connect(f ? rf[rf.length - 1] : a, flip(e ? rb[rb.length - 1] : z), p => !this.clearFor(b, p, skip) && !selfHit(A.concat(p, Z)), rng(b.id * 77 + b.F.length), detours); if (L) return A.concat(L, Z);
     }
-    if (!L) return 'No clear way back from here. Steer towards the station and try again';
-    if (back) { const v = this.costOf(back); this.pay(v, 'build'); b.spent -= v; }
-    const c = this.costOf(L); if (this.cash < c) return `You need ${money(c)} to finish the track`;
-    this.pay(-c, 'build'); b.spent += c; b.L = L; this.felling(L); this.indexTracks(); this.openCoaster(b); return '';
+    return null;
+  }
+  // Finds a clear way to close the circuit, and opens the ride. Asks before taking a lot of track away.
+  finish(b, sure) {
+    if (b.F.length + b.B.length < 12) return 'Draw some more track first'; const { F, B } = b, k = F.length + '/' + B.length, all = [[0, 0], [1, 0], [0, 1], [1, 1]]; let L = null, back = [];
+    // Try from where the track ends now. If that is boxed in, take a little off and try again.
+    const tries = []; for (const c of [0, 8, 16, 28]) tries.push([c, all, false]); for (const c of [0, 16]) tries.push([c, [[0, 0], [1, 1]], true]); for (const c of [42, 60, 90, 130, 180, 260]) tries.push([c, all, false]); for (const c of [42, 90, 180, 1e4]) tries.push([c, all, true]);
+    search: for (const [cut, ways, detours] of tries) for (const end of ['F', 'B']) {
+      const l = b[end]; if (cut === 1e4 ? !l.length : cut ? l.length < cut : end === 'B') continue; let n = Math.max(0, l.length - cut); while (n > 0 && cut && l[n].loop && l[n - 1].loop) n--;
+      b[end] = l.slice(0, n); if (cut) this.indexTracks(); L = this.route(b, ways, detours); if (L && l.length - n > 40 && !sure && b.ask !== k) { b.ask = k; b[end] = l; this.indexTracks(); return `Take back ${Math.round((l.length - n) * 0.328) * 10} ft of track to make it fit? Press Y again`; }
+      if (L) { back = l.slice(n); break search; } b[end] = l; if (cut) this.indexTracks();
+    }
+    if (!L) return 'No way home from here. Hold B to take some back, then climb higher and press Y';
+    this.giveBack(b, back); const c = this.costOf(L); if (this.cash + b.credit < c) return `You need ${money(c - b.credit)} to finish. Press RB, then borrow in the Park book`;
+    this.charge(b, c); b.L = L; this.felling(L); this.openCoaster(b); this.indexTracks(); return '';
   }
   openCoaster(b) {
-    const pts = this.stationPts(b).concat(b.F, b.L, b.B.slice().reverse().map(flip)); b.track = new Track(pts, true); b.stats = b.track.score(); b.open = true; b.state = 'load'; b.t = 0; b.s = 20;
+    const pts = this.stationPts(b).concat(b.F, b.L, b.B.slice().reverse().map(flip)); b.track = new Track(pts, true); b.stats = b.track.score(); b.open = true; b.state = 'load'; b.t = 0; b.s = 20; b.used = 0; b.ask = ''; for (const l of [b.F, b.L, b.B]) for (const q of l) q.old = true;
     b.price = clamp(Math.round(b.stats.fun * 1.3), 3, 16); this.links();
   }
-  reopenTrack(b) { for (const g of b.q.concat(b.riders)) this.release(g, b); b.q = []; b.riders = []; const c = this.costOf(b.L); this.pay(c, 'build'); b.spent -= c; b.L = []; b.open = false; b.track = null; b.stats = null; this.indexTracks(); this.links(); }
+  reopenTrack(b) { for (const g of b.q.concat(b.riders)) this.release(g, b); b.q = []; b.riders = []; this.giveBack(b, b.L); b.L = []; b.open = false; b.track = null; b.stats = null; this.indexTracks(); this.links(); }
 
   // ---------- What a ride is like right now ----------
   quality(b) { return clamp(1.04 - b.age * 0.012, 0.55, 1) * (1 + b.charm * 0.22); }
@@ -199,7 +224,7 @@ export class Park {
     if (g.happy < 14) { this.think(g, 'I want to go home', 'sad', true); this.flags.unhappy = (this.flags.unhappy || 0) + 1; return this.leave(g); }
     if (g.energy < 8 || g.cash < 4) { this.think(g, g.happy > 65 ? 'What a great day out!' : 'Time to go home', g.happy > 65 ? 'heart' : 'home', true); return this.leave(g); }
     const near = need => { let best = null, bs = 1e9; for (const b of this.list) if (b.it.need === need && b.ent && b.q.length < 8) { const d = this.field(b)[at]; if (d < 0) continue; const s = d + b.q.length * 2 + Math.max(0, b.price - b.it.price) * 4; if (b.price <= Math.min(g.cash, this.worth(b)) && s < bs) { bs = s; best = b; } } return best; };
-    for (const [need, lim, text, icon] of [['loo', 62, 'I really need a restroom!', 'loo'], ['thirst', 60, "I'm thirsty", 'drink'], ['hunger', 60, "I'm hungry", 'food']]) if (g[need] > lim) { const b = near(need); if (b) { g.dest = b.id; return; } if (R() < 0.5) this.think(g, text, icon); this.mood(g, -2.2); }
+    for (const [need, lim, text, icon] of [['loo', 62, 'I really need a restroom!', 'loo'], ['thirst', 60, "I'm thirsty", 'drink'], ['hunger', 60, "I'm hungry", 'food']]) if (g[need] > lim) { const b = near(need); if (b) { g.dest = b.id; return; } if (g[need] > 100) { this.think(g, need === 'loo' ? 'No restrooms! I am going home' : need === 'thirst' ? 'Nothing to drink! I am going home' : 'Nothing to eat! I am going home', icon, true); this.flags.unhappy = (this.flags.unhappy || 0) + 1; return this.leave(g); } if (R() < 0.5) this.think(g, text, icon); this.mood(g, -2.2); }
     if (g.sick > 60) { this.think(g, 'I feel a bit sick', 'sick'); g.wander = 5; g.dest = 0; return; }
     if (!g.gift && g.happy > 72 && R() < 0.16) { const b = near('gift'); if (b) { g.dest = b.id; return; } }
     if (g.happy < 90 && R() < 0.12) { const b = near('treat'); if (b) { g.dest = b.id; return; } }
@@ -269,7 +294,7 @@ export class Park {
     if (b.ent) for (let i = 0; i < b.q.length; i++) { const g = b.q[i], p = this.queueSpot(b, i), dx = p.x - g.x, dz = p.z - g.z, d = Math.hypot(dx, dz), m = Math.min(d, 2.6 * dt); g.wait += dt; g.v = d > 0.12 ? 1 : 0; if (d > 0.05) { g.x += dx / d * m; g.z += dz / d * m; } const a = Math.atan2(d > 0.2 ? dx : b.x - g.x, d > 0.2 ? dz : b.z - g.z) - g.yaw; g.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 6); if (g.wait > 75) { b.q.splice(i--, 1); this.mood(g, -6); this.think(g, 'I waited far too long', 'wait'); this.release(g, b); } }
     if (b.it.cat === 'shop') { b.t -= dt; if (b.t <= 0 && b.q.length && b.ent) { const g = b.q[0], p = this.queueSpot(b, 0); if (Math.hypot(p.x - g.x, p.z - g.z) < 0.6) { b.q.shift(); this.serve(g, b); b.t = b.type === 'toilets' ? 1.4 : 2; } } return; }
     if (!b.open) return; b.age += dt / 60;
-    if (b.broken) return; if (b.hurry && b.state === 'run') dt *= 5; b.t += dt; // hurry: a builder is waiting to get on
+    if (b.broken) return; if (b.hurry && !b.players && b.state === 'run') dt *= 5; b.t += dt; // hurry: a builder is waiting to get on
     if (b.state === 'load') {
       b.v = 0; while (b.q.length && b.riders.length < b.it.cap - b.players && b.ent) { const g = b.q[0]; if (g.cash < b.price) { b.q.shift(); this.release(g, b); continue; } const p = this.queueSpot(b, 0); if (Math.hypot(p.x - g.x, p.z - g.z) > 1.6 && b.riders.length) break; if (Math.hypot(p.x - g.x, p.z - g.z) > 3) break; b.q.shift(); g.state = 'ride'; g.v = 0; this.spend(g, b, b.price, 'rides'); b.riders.push(g); }
       const full = b.riders.length >= b.it.cap - b.players; if (b.hold > 0) b.hold -= dt; else if ((b.riders.length || b.players) && b.t > (full ? 3 : b.players ? 4 : 8)) { b.state = 'run'; b.t = 0; b.lap = 0; b.laps = (b.laps || 0) + 1; }
@@ -295,9 +320,11 @@ export class Park {
   }
   sweep(l) { const i = this.litter.indexOf(l); if (i < 0) return; this.litter.splice(i, 1); this.mess[l.i] = Math.max(0, this.mess[l.i] - 1); }
   appeal() { const n = {}; let a = 0; for (const b of this.list) if (b.it.cat === 'ride' && b.ent && b.open) { n[b.type] = (n[b.type] || 0) + 1; a += this.fun(b) / (b.type === 'coaster' ? 1 : n[b.type]) * (b.broken ? 0.4 : 1); } return a; }
+  // Word gets around: a park with nowhere to eat, drink or go pulls in fewer guests after the first two days.
+  missing() { return this.day < 3 ? 0 : ['hunger', 'thirst', 'loo'].filter(n => !this.list.some(b => b.it.need === n && b.ent)).length; }
   wanted() { // how many guests the park pulls in
     const a = this.appeal(); if (!a) return 5; const fair = 4 + a * 0.32, p = clamp(1.35 - 0.5 * this.entry / fair, 0.08, 1.2);
-    return Math.min(MAX_GUESTS, (6 + a * 5.4) * p * (0.45 + this.rating / 100 * 1.05) * (this.weather === 'rain' ? 0.45 : 1));
+    return Math.min(MAX_GUESTS, (6 + a * 5.4) * p * (0.45 + this.rating / 100 * 1.05) * (this.weather === 'rain' ? 0.45 : 1) * 0.86 ** this.missing());
   }
   second() {
     const G = this.guests, day = 1 / DAY;
@@ -308,7 +335,7 @@ export class Park {
     this.happy = G.length ? G.reduce((s, g) => s + g.happy, 0) / G.length : this.happy; const types = new Set(); let pretty = 0, paths = 0; for (const b of this.list) if (b.q && b.ent && b.open) types.add(b.type); for (let i = 0; i < N; i++) if (this.grid[i] === PATH) { paths++; pretty += Math.min(3, this.pretty[i]); }
     const target = clamp(this.happy * 0.44 + Math.min(1, types.size / 13) * 22 + clamp(pretty / paths / 2.2, 0, 1) * 13 + clamp(1 - this.litter.length / (12 + G.length * 0.25), 0, 1) * 8 + Math.min(1, this.appeal() / 65) * 13, 0, 100); this.rating += (target - this.rating) * 0.03;
     if (--this.wt <= 0) { this.weather = this.weather === 'sun' && this.R() < 0.75 ? 'rain' : 'sun'; this.wt = this.weather === 'rain' ? 45 + this.R() * 35 : 220 + this.R() * 220; this.say(this.weather === 'rain' ? 'It is starting to rain. Fewer guests will come' : 'The sun is out again', 'info'); }
-    for (const q of GOALS) if (!this.goals[q.id]) { if (q.done(this)) { this.goals[q.id] = true; this.pay(q.pay, 'goals'); this.say(`${q.text}: done! You get ${money(q.pay)}`, 'goal'); } else break; }
+    for (const q of GOALS) if (!this.goals[q.id]) { if (q.done(this)) { this.goals[q.id] = true; this.pay(q.pay, 'goals'); this.say(`${q.text}: done! You get ${money(q.pay)}`, 'goal'); } }
     if (this.cash < 0) { if (!this.red) { this.red = RED_TIME; this.say('You are out of cash! The bank will wait 2 minutes', 'red'); } else if (--this.red <= 0) { this.closed = true; this.say('The bank has closed the park', 'closed'); } }
     else if (this.red) { this.red = 0; this.say('Phew! You are out of trouble', 'good'); }
   }
@@ -323,17 +350,17 @@ export class Park {
 
   // ---------- Saving ----------
   save(small) {
-    const pk = l => l.map(q => [Math.round(q.x * 100), Math.round(q.y * 100), Math.round(q.z * 100), Math.round(q.w * 1000), Math.round(q.p * 1000), q.loop ? 1 : 0]).flat(), r2 = v => Math.round(v * 1000) / 1000;
-    const o = { ver: 1, seed: this.seed, cash: r2(this.cash), loan: this.loan, day: this.day, clock: r2(this.clock), time: r2(this.time), entry: this.entry, rating: r2(this.rating), happy: r2(this.happy), goals: this.goals, flags: this.flags, weather: this.weather, wt: this.wt, red: this.red, staff: this.staff.map(s => s.job), guests: this.guests.length, max: this.maxGuests, today: this.today, past: this.past, paths: [], things: [], litter: this.litter.map(l => [r2(l.x), r2(l.z), l.i]) };
+    const pk = l => l.map(q => [Math.round(q.x * 100), Math.round(q.y * 100), Math.round(q.z * 100), Math.round(q.w * 1000), Math.round(q.p * 1000), (q.loop ? 1 : 0) + (q.old ? 2 : 0)]).flat(), r2 = v => Math.round(v * 1000) / 1000;
+    const o = { ver: 1, seed: this.seed, cash: r2(this.cash), loan: this.loan, day: this.day, clock: r2(this.clock), time: r2(this.time), entry: this.entry, rating: r2(this.rating), happy: r2(this.happy), goals: this.goals, flags: this.flags, weather: this.weather, wt: this.wt, red: this.red, closed: this.closed, staff: this.staff.map(s => s.job), guests: this.guests.length, max: this.maxGuests, today: this.today, past: this.past, paths: [], things: [], litter: this.litter.map(l => [r2(l.x), r2(l.z), l.i]) };
     for (let i = 0; i < N; i++) if (this.grid[i] === PATH) o.paths.push(i);
-    for (const b of this.list) { const t = [b.type, b.cx, b.cz, b.rot, b.wild ? 1 : 0]; if (b.q) { const e = { p: b.price, a: r2(b.age), w: r2(b.wear), s: Math.round(b.spent), n: b.name, b: b.broken ? 1 : 0, t: b.today, y: b.yest, v: b.served }; if (b.type === 'coaster') Object.assign(e, { c: b.paint, o: b.open ? 1 : 0, F: pk(b.F), B: pk(b.B), L: pk(b.L) }); t.push(e); } o.things.push(t); }
+    for (const b of this.list) { const t = [b.type, b.cx, b.cz, b.rot, b.wild ? 1 : 0]; if (b.q) { const e = { p: b.price, a: r2(b.age), w: r2(b.wear), s: Math.round(b.spent), n: b.name, b: b.broken ? 1 : 0, t: b.today, y: b.yest, v: b.served }; if (b.type === 'coaster') Object.assign(e, { c: b.paint, o: b.open ? 1 : 0, cr: r2(b.credit), us: r2(b.used), F: pk(b.F), B: pk(b.B), L: pk(b.L) }); t.push(e); } o.things.push(t); }
     if (!small) o.snaps = this.snaps; return o;
   }
   static load(o) {
-    if (!o || o.ver !== 1) throw new Error('unknown save'); const p = new Park((o.seed + o.day * 7919) >>> 0, true), un = a => { const r = []; for (let i = 0; i < a.length; i += 6) r.push({ x: a[i] / 100, y: a[i + 1] / 100, z: a[i + 2] / 100, w: a[i + 3] / 1000, p: a[i + 4] / 1000, k: 0, ...(a[i + 5] ? { loop: true } : {}) }); return r; };
-    Object.assign(p, { seed: o.seed, cash: o.cash, loan: o.loan, day: o.day, clock: o.clock, time: o.time, entry: o.entry, rating: o.rating, happy: o.happy, goals: o.goals, flags: o.flags, weather: o.weather, wt: o.wt, red: o.red, maxGuests: o.max, today: { ...books(), ...o.today }, past: o.past, snaps: o.snaps || [] });
+    if (!o || o.ver !== 1) throw new Error('unknown save'); const p = new Park((o.seed + o.day * 7919) >>> 0, true), un = a => { const r = []; for (let i = 0; i < a.length; i += 6) r.push({ x: a[i] / 100, y: a[i + 1] / 100, z: a[i + 2] / 100, w: a[i + 3] / 1000, p: a[i + 4] / 1000, k: 0, ...(a[i + 5] & 1 ? { loop: true } : {}), ...(a[i + 5] & 2 ? { old: true } : {}) }); return r; };
+    Object.assign(p, { seed: o.seed, cash: o.cash, loan: o.loan, day: o.day, clock: o.clock, time: o.time, entry: o.entry, rating: o.rating, happy: o.happy, goals: o.goals, flags: o.flags, weather: o.weather, wt: o.wt, red: o.red, closed: !!o.closed, maxGuests: o.max, today: { ...books(), ...o.today }, past: o.past, snaps: o.snaps || [] });
     for (const i of o.paths) p.grid[i] = PATH;
-    for (const [type, cx, cz, rot, wild, e] of o.things) { if (!ITEMS[type]) continue; const b = p.put(type, cx, cz, rot); b.born = -99; if (wild) b.wild = true; if (e) { Object.assign(b, { price: e.p, age: e.a, wear: e.w, spent: e.s, name: e.n, broken: !!e.b, today: e.t, yest: e.y, served: e.v }); if (type === 'coaster') { b.paint = e.c; b.F = un(e.F); b.B = un(e.B); b.L = un(e.L); b.open = false; if (e.o) { p.openCoaster(b); b.price = e.p; } } } }
+    for (const [type, cx, cz, rot, wild, e] of o.things) { if (!ITEMS[type]) continue; const b = p.put(type, cx, cz, rot); b.born = -99; if (wild) b.wild = true; if (e) { Object.assign(b, { price: e.p, age: e.a, wear: e.w, spent: e.s, name: e.n, broken: !!e.b, today: e.t, yest: e.y, served: e.v }); if (type === 'coaster') { b.paint = e.c; b.F = un(e.F); b.B = un(e.B); b.L = un(e.L); b.open = false; b.credit = e.cr || 0; b.used = e.us || 0; if (e.o) { p.openCoaster(b); b.price = e.p; } } } }
     p.indexTracks(); p.links(); for (const j of o.staff) p.hire(j); const f = p.field(null), cells = o.paths.filter(i => f[i] >= 0);
     for (const [x, z, i] of o.litter) { p.litter.push({ x, z, i, r: x }); p.mess[i]++; }
     for (let i = 0; i < o.guests && cells.length; i++) { const g = p.spawn(cells[p.R() * cells.length | 0]); g.happy = clamp(o.happy + (p.R() - 0.5) * 20, 20, 100); g.energy = 20 + p.R() * 75; } return p;

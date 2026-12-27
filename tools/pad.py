@@ -1,6 +1,7 @@
 """Shared set-up for the browser checks: a local web server, a headless browser and two pretend controllers.
 The password comes from tools/password.txt, which stays out of the public repo."""
 import sys, os, threading, functools, http.server
+import sys as _s; _s.stdout.reconfigure(encoding="utf8")
 from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 class Quiet(http.server.SimpleHTTPRequestHandler):

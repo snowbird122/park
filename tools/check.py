@@ -1,5 +1,5 @@
 """Plays the real page in a headless browser with two pretend controllers.
-Usage: python tools/check.py OUTDIR basics|coaster|money|save|speed [url]   (parts are independent: run them side by side)"""
+Usage: python tools/check.py OUTDIR basics|coaster|money|save|speed|people [url]   (parts are independent: run them side by side)"""
 from pad import *
 PART = sys.argv[2]
 with sync_playwright() as p:
@@ -20,7 +20,7 @@ with sync_playwright() as p:
         press(1, 'A'); g.sim(1); ok('hop', ev(f'{P}[0].y') > 0); g.sim(30); ok('lands', ev(f'{P}[0].y') == 0)
         # swap so pad 0 = player 1 for the helpers below
         ev(f'{P}[0].dev="p0";{P}[1].dev="p1"'); put(0, -2, 40); put(1, 6, 30); place(0, 0, 'Carousel'); g.sim(2); ok('placing', ev(f'{P}[0].mode') == 'place'); g.shot('place'); c = ev(f'{K}.cash'); press(0, 'A'); ok('ride built, touching the path', ev(f'{K}.list.some(b=>b.type==="carousel"&&b.ent)')); ok('it cost money', ev(f'{K}.cash') < c - 1400); ok('back to walking', ev(f'{P}[0].mode') == 'walk')
-        for i, (t, n) in enumerate([(0, 'Helter'), (2, 'Burger'), (2, 'Drink'), (2, 'Restroom')]): put(0, 0, 56 - i * 7, 1.57); place(0, t, n); press(0, 'A'); ok(n + ' built', ev(f'{K}.list.filter(b=>b.q&&b.ent).length') == i + 2, ev(f'{P}[0].err'))
+        for i, (t, n) in enumerate([(0, 'Spiral'), (2, 'Burger'), (2, 'Drink'), (2, 'Restroom')]): put(0, 0, 56 - i * 7, 1.57); place(0, t, n); press(0, 'A'); ok(n + ' built', ev(f'{K}.list.filter(b=>b.q&&b.ent).length') == i + 2, ev(f'{P}[0].err'))
         put(1, 10, 44); place(1, 1, 'Path'); n = ev(f'{K}.grid.filter(v=>v===-1).length'); g.hold(1, 'A'); g.stick(1, 1, 0); g.sim(60); g.hold(1, 'A', False); g.stick(1); ok('holding A lays path', ev(f'{K}.grid.filter(v=>v===-1).length') >= n + 3, ev(f'{K}.grid.filter(v=>v===-1).length') - n); g.shot('path'); press(1, 'B')
         place(1, 3, 'Flower'); g.hold(1, 'A'); g.stick(1, -1, 0); g.sim(50); g.hold(1, 'A', False); g.stick(1); ok('holding A plants a row', ev(f'{K}.list.filter(b=>b.type==="flowers").length') >= 3); press(1, 'B')
         place(1, 1, 'Remove'); put(1, *ev(f'(()=>{{const b={K}.list.find(b=>b.type==="flowers");return [b.x,b.z]}})()')); n = ev(f'{K}.list.length'); g.hold(1, 'A'); g.sim(2); g.hold(1, 'A', False); ok('remove tool works', ev(f'{K}.list.length') == n - 1); g.shot('remove'); press(1, 'B')
@@ -41,11 +41,11 @@ with sync_playwright() as p:
         # finish it from the rules, then join it up with the real button
         r = ev(f'''(()=>{{const p={K},b=p.list.find(b=>b.type==="coaster");while(p.undraw(b,"F"));while(p.undraw(b,"B"));b.spent=b.spent||0;p.cash=60000;const out=[];const go=(n,x,y)=>{{for(let i=0;i<n;i++){{const w=p.draw(b,"F",x,y);if(w){{out.push(w);break}}}}}};window.__go=go;
         const s=b.rot; go(8,0,0);go(40,0,1);go(6,0,-1);out.push(p.head(b,"F").y);return out}})()'''); print(r)
-        put(0, *ev(f'(()=>{{const b={K}.list.find(b=>b.type==="coaster");return [b.x,b.z+6]}})()')); g.sim(2); press(0, 'A'); ok('A carries on building', ev(f'{P}[0].mode') == 'draw'); g.sim(5); t = ev(f'(()=>{{const t=performance.now();const w={K}.finish({P}[0].b);return [performance.now()-t,w]}})()'); print('finish took', t)
+        put(0, *ev(f'(()=>{{const b={K}.list.find(b=>b.type==="coaster");return [b.x,b.z+6]}})()')); g.sim(2); press(0, 'A'); ok('A carries on building', ev(f'{P}[0].mode') == 'draw'); g.sim(5); t = ev(f'(()=>{{const t=performance.now();const w={K}.finish({P}[0].b);{P}[0].b.ask=null;return [performance.now()-t,w]}})()'); print('finish took', t)
         for turn in (1, -1):
             if ev(f'{P}[0].b.open'): break
             for n in (20, 35, 50, 65, 80):
-                w = ev(f'(()=>{{const p={K},b={P}[0].b;while(b.F.length>54)p.undraw(b,"F");__go({n},{turn},p.head(b,"F").y>14?-.6:0);return p.finish(b)}})()')
+                w = ev(f'(()=>{{const p={K},b={P}[0].b;while(b.F.length>54)p.undraw(b,"F");__go({n},{turn},p.head(b,"F").y>14?-.6:0);return p.finish(b,true)}})()')
                 if not w: break
             print(turn, n, w)
         ok('joined up', ev(f'{P}[0].b&&{P}[0].b.open')); ev(f'{K}.reopenTrack({K}.list.find(b=>b.type==="coaster"))'); g.sim(2)
@@ -54,6 +54,19 @@ with sync_playwright() as p:
         for v in (1, 2, 3): press(0, 'X'); g.tick(25); g.shot(f'view{v}')
         press(0, 'X'); lap = ev('(()=>{const b=__game.G.players[0].ride;let n=0;while(b.state!=="load"&&n<9000){__game.update(1/30);n++}return n/30})()'); ok('train comes home', lap < 250, lap); ok('controllers buzzed', ev('window.__buzzed') > 0, ev('window.__buzzed')); press(0, 'B'); press(1, 'B'); ok('off again', ev(f'{P}.every(q=>q.mode==="walk")')); g.tick(40); g.shot('after')
         press(0, 'A'); g.sim(1); print('panel', ev(f'{P}[0].panel&&{P}[0].panel.kind')); g.shot('cpanel'); ev(f'{P}[0].panel&&({P}[0].ride=null)'); g.pick(0, 'Sell it'); ok('selling asks first', ev(f'{K}.list.some(b=>b.type==="coaster")')); press(0, 'A'); ok('then sells', not ev(f'{K}.list.some(b=>b.type==="coaster")')); g.sim(5)
+    if PART == 'people':
+        HELP = lambda n: ev(f'document.getElementById("h{n}").innerText')
+        begin(); ev(f'{K}.cash=50000'); put(0, -2, 24, 3.14); put(1, 6, 30); place(0, 0, 'Roller'); press(0, 'A'); g.sim(2); g.tick(20); ok('player 1 has the front', ev(f'{P}[0].mode+{P}[0].end') == 'drawF'); g.shot('drawstart'); h = HELP(1); ok('partner is offered help, not a second start', 'Help build' in h and 'Keep building' not in h, h)
+        press(1, 'RB'); g.sim(2); ok('partner has the back', ev(f'{P}[1].mode+{P}[1].end') == 'drawB'); press(0, 'RB'); g.sim(2); ok('1 steps out', ev(f'{P}[0].mode') == 'walk'); put(0, *ev(f'(()=>{{const b={K}.list.find(b=>b.type==="coaster");return [b.x,b.z+6]}})()')); g.sim(2); press(0, 'A'); g.sim(2); ok('1 comes back to the free end', ev(f'{P}[0].mode==="draw"&&{P}[0].end!=={P}[1].end'), ev(f'{P}.map(q=>q.mode+q.end)'))
+        ev('__pads[1].connected=false'); g.sim(60); g.tick(3); ok('says the controller is off', "Player 2's controller is off" in HELP(1), HELP(1)); ok('and lets go of the track', ev(f'{P}[1].mode') == 'walk'); g.shot('off'); g.sim(700); g.tick(2); ok('leaves after a while', ev(f'{P}[1].dev') is None and not ev(f'{P}[1].joined')); g.shot('left')
+        ev('__pads[1].connected=true'); g.sim(3); press(1, 'A'); ok('can join again', ev(f'{P}[1].dev') == 'p1' and ev(f'{P}[1].joined')); press(0, 'RB'); g.sim(3)
+        ev('__pads.forEach(p=>p.connected=false)'); g.sim(60); t = ev(f'{K}.clock'); g.sim(300); ok('the park waits when both are off', ev(f'{K}.clock') == t and ev(f'{P}.every(q=>q.joined)')); ev('__pads.forEach(p=>p.connected=true)'); g.sim(3); ok('and goes on again', ev(f'{K}.clock') > t)
+        put(0, -2, 50); place(0, 0, 'Carousel'); press(0, 'A'); g.sim(3); b = f'{K}.list.find(b=>b.type==="carousel")'; ev(f'{P}[1].go({b})'); g.sim(900); ok('partner is on', ev(f'!!{P}[1].on')); ev(f'__game.G.ui.open({P}[0],"thing",{b})'); g.tick(2); g.pick(0, 'Sell it'); g.tick(2); t = ev('document.getElementById("p0").innerText'); ok('warns that the partner is riding', 'Player 2 is riding!' in t, t[-200:]); g.shot('riding'); press(0, 'B')
+        g.sim(3); press(0, 'X'); 
+        while ev(f'{P}[0].panel.tab') != 3: press(0, 'RB')
+        g.nav(0, 0, 1); g.nav(0, 0, 1); g.tick(2); g.shot('pretty')
+        q = ev('(()=>{const f=document.querySelector("#p0 .foot").getBoundingClientRect(),k=document.querySelector("#p0 .keys").getBoundingClientRect();return [f.bottom,k.top]})()'); ok('description fits above the buttons', q[0] <= q[1] + 1, q); press(0, 'B')
+        ev(f'(()=>{{const p={K};p.snaps=[{{day:1,cash:9000,data:JSON.stringify(p.save(true))}}];p.day=5;p.cash=-50;p.loan=30000}})()'); g.sim(4200); ok('closed', ev(f'{K}.closed')); g.pg.close(); g.open(); press(0, 'A'); g.tick(3); g.shot('closedmenu'); ok('menu says so', 'closed by the bank' in ev('document.getElementById("mid").innerText')); g.pick(0, 'Go back in time'); ok('opens the closing screen', ev('__game.G.ui.mid&&__game.G.ui.mid.panel.kind') == 'over'); press(0, 'A'); ok('goes back to a good day', ev(f'!{K}.closed&&__game.G.scene==="play"'))
     if PART == 'money':
         begin(False); press(0, 'Y'); g.nav(0, 0, 1); l = ev(f'{K}.loan'); g.nav(0, 1, 0); ok('borrow', ev(f'{K}.loan') == l + 1000); g.nav(0, -1, 0); ok('pay back', ev(f'{K}.loan') == l); g.shot('solo-book'); press(0, 'B')
         ev(f'(()=>{{const p={K};p.snaps=[{{day:1,cash:9000,data:JSON.stringify(p.save(true))}}];p.day=5;p.cash=-50;p.loan=30000}})()'); g.sim(60); ok('out of cash starts the countdown', ev(f'{K}.red') > 0); g.shot('red'); g.sim(4000); ok('park closes', ev(f'{K}.closed')); ok('closing screen', ev('__game.G.ui.mid&&__game.G.ui.mid.panel.kind') == 'over'); g.shot('over'); press(0, 'A'); ok('go back works', ev(f'!{K}.closed&&{K}.cash>0&&__game.G.scene==="play"'))
@@ -66,8 +79,8 @@ with sync_playwright() as p:
     if PART == 'save':
         begin(); put(0, -2, 40); place(0, 0, 'Teacups'); press(0, 'A'); press(0, 'Y'); [press(0, 'RB') for _ in range(4)]; g.nav(0, 1, 0, 2); look = ev(f'JSON.stringify({P}[0].look)'); g.shot('you'); press(0, 'RB'); g.pick(0, 'Save now'); g.shot('game'); cash = ev(f'{K}.cash')
         ev('''void 0;window.__fakeNet=async(u,o)=>{const k=u.replace(/\\/json.*/,'').replace(/\\?.*/,'');if(o&&o.body!==undefined){(__net[k]=__net[k]||[]).push(o.body);return new Response('{}')}const id=k;return new Response((__net[k]||[]).map((m,i)=>JSON.stringify({id:i,event:'message',message:String(m)})).join('\\n'))};0''')
-        g.pick(0, 'Copy this park'); g.pg.wait_for_function('__game.G.ui.mid&&__game.G.ui.mid.panel.kind==="sent"'); g.sim(1); g.shot('sent'); code = ev('__game.G.ui.mid.panel.code'); ok('code given', bool(code) and len(code) == 8, code); press(0, 'A'); ok('menu closes', ev('!__game.G.ui.mid')); net = ev('JSON.stringify(__net)')
-        g.pg.close(); g.open(); ok('still unlocked', ev('!window.__locked')); press(0, 'A'); g.shot('carry'); g.pick(0, 'Carry on'); ok('saved park comes back', ev(f'{K}.list.some(b=>b.type==="teacups")')); ok('money close', abs(ev(f'{K}.cash') - cash) < 60); ok('costume comes back', ev(f'JSON.stringify({P}[0].look)') == look)
+        g.pick(0, 'Copy this park'); g.pg.wait_for_function('__game.G.ui.mid&&__game.G.ui.mid.panel.kind==="sent"'); g.sim(1); g.shot('sent'); code = ev('__game.G.ui.mid.panel.code'); ok('code given', bool(code) and len(code) == 8, code); press(0, 'B'); g.tick(3); ok('menu closes', ev('!__game.G.ui.mid')); net = ev('JSON.stringify(__net)')
+        g.pg.close(); g.open(); ok('still unlocked', ev('!window.__locked')); press(0, 'A'); g.shot('carry'); g.pick(0, 'Continue'); ok('saved park comes back', ev(f'{K}.list.some(b=>b.type==="teacups")')); ok('money close', abs(ev(f'{K}.cash') - cash) < 60); ok('costume comes back', ev(f'JSON.stringify({P}[0].look)') == look)
         ev(f'window.__net={net};window.__fakeNet=async(u,o)=>{{const k=u.replace(/\\/json.*/,"").replace(/\\?.*/,"");return new Response((__net[k]||[]).map((m,i)=>JSON.stringify({{id:i,event:"message",message:String(m)}})).join("\\n"))}};0'); press(0, 'Y'); [press(0, 'RB') for _ in range(5)]; ev(f'{P}[0].panel.tab=5'); g.pick(0, 'title screen'); g.sim(2); ok('back at the title', ev('__game.G.scene') == 'title'); ev('localStorage.removeItem("park-save");__game.G.savedO=null'); g.pick(0, 'Bring a park'); g.shot('code')
         for c in code: g.pick(0, f'<b>{c}</b>')
         g.pg.wait_for_function('__game.G.scene==="play"||(__game.G.ui.mid.panel.kind==="code"&&__game.G.ui.mid.panel.msg)', timeout=20000); g.sim(1); ok('park arrives by code', ev(f'__game.G.scene==="play"&&{K}.list.some(b=>b.type==="teacups")'), ev('__game.G.ui.mid&&__game.G.ui.mid.panel.msg'))

@@ -113,9 +113,9 @@ export function whole(type) {
 export const LOOKS = {
   shirt: [0x3f8cff, 0xff6fae, 0xff5a4e, 0x3fae5a, 0x9b6bd6, 0xffa53d, 0x2f3550, 0xffffff], hatcol: [0xffc23d, 0x8fe06a, 0xff5a4e, 0x3fb7c9, 0xff7eb0, 0x5a55e0, 0xffffff, 0x2f3550],
   skin: [0xffdcc0, 0xf3c19a, 0xd99a6c, 0xa86c45, 0x74482e], hair: [0x5a3a26, 0x8a4a2a, 0xe0b04a, 0x1f1c24, 0xb8502c, 0xcfcfd6, 0xff7eb0],
-  style: ['Short', 'Bunches', 'Long', 'Curly', 'Bun'], hat: ['Builder', 'None', 'Top hat', 'Bunny ears', 'Crown', 'Party hat', 'Flower'],
+  style: ['Short', 'Pigtails', 'Long', 'Curly', 'Bun'], hat: ['Builder', 'None', 'Top hat', 'Bunny ears', 'Crown', 'Party hat', 'Flower'],
 };
-export const LOOK_NAMES = { shirt: 'Shirt', hatcol: 'Hat colour', skin: 'Skin', hair: 'Hair colour', style: 'Hair', hat: 'Hat' };
+export const LOOK_NAMES = { shirt: 'Shirt', hatcol: 'Hat color', skin: 'Skin', hair: 'Hair color', style: 'Hair', hat: 'Hat' };
 export const DEFAULT_LOOK = [{ shirt: 0, hatcol: 0, skin: 1, hair: 0, style: 0, hat: 0 }, { shirt: 1, hatcol: 1, skin: 1, hair: 1, style: 1, hat: 0 }];
 export class Builder {
   constructor(scene, n) { this.n = n; this.g = new THREE.Group(); this.g.visible = false; scene.add(this.g); this.walk = 0; this.dress(DEFAULT_LOOK[n]); }
@@ -124,7 +124,7 @@ export class Builder {
     const L = k => LOOKS[k][look[k]], shirt = L('shirt'), hat = L('hatcol'), skin = L('skin'), hair = L('hair'), st = LOOKS.style[look.style], ht = LOOKS.hat[look.hat];
     const k = new Kit().add(new THREE.CapsuleGeometry(0.4, 0.5, 5, 14), shirt, 0, 1.05, 0).cyl(0.42, 0.42, 0.14, 0x4a3a2a, 0, 0.78, 0, {}, 14).ball(0.46, skin, 0, 2.02, 0, {}, 16).add(new THREE.SphereGeometry(0.49, 16, 8, 0, TAU, 0, 1.75), hair, 0, 2.03, -0.05, { rx: -0.45 });
     for (const x of [-1, 1]) k.ball(0.065, 0x2a2230, 0.16 * x, 2.02, 0.43, {}, 7).ball(0.07, 0xff9a9a, 0.29 * x, 1.9, 0.36, {}, 7);
-    if (st === 'Bunches') k.ball(0.2, hair, 0.46, 1.85, -0.1, {}, 9).ball(0.2, hair, -0.46, 1.85, -0.1, {}, 9); if (st === 'Long') k.add(new THREE.CapsuleGeometry(0.38, 0.55, 4, 10), hair, 0, 1.6, -0.22, { sz: 0.5 }); if (st === 'Bun') k.ball(0.24, hair, 0, 2.45, -0.38, {}, 9); if (st === 'Curly') for (let i = 0; i < 9; i++) { const t = i / 9 * TAU; k.ball(0.2, hair, Math.cos(t) * 0.4, 2.2 + Math.sin(t) * 0.12, -0.12 + Math.sin(t) * 0.32, {}, 7); }
+    if (st === 'Pigtails') k.ball(0.2, hair, 0.46, 1.85, -0.1, {}, 9).ball(0.2, hair, -0.46, 1.85, -0.1, {}, 9); if (st === 'Long') k.add(new THREE.CapsuleGeometry(0.38, 0.55, 4, 10), hair, 0, 1.6, -0.22, { sz: 0.5 }); if (st === 'Bun') k.ball(0.24, hair, 0, 2.45, -0.38, {}, 9); if (st === 'Curly') for (let i = 0; i < 9; i++) { const t = i / 9 * TAU; k.ball(0.2, hair, Math.cos(t) * 0.4, 2.2 + Math.sin(t) * 0.12, -0.12 + Math.sin(t) * 0.32, {}, 7); }
     if (ht === 'Builder') k.add(new THREE.SphereGeometry(0.52, 16, 7, 0, TAU, 0, 1.5), hat, 0, 2.16, 0).cyl(0.62, 0.62, 0.06, hat, 0, 2.2, 0.16, {}, 18).box(0.12, 0.08, 0.7, WHT, 0, 2.67, 0);
     if (ht === 'Top hat') k.cyl(0.62, 0.62, 0.06, hat, 0, 2.38, 0, {}, 18).cyl(0.4, 0.36, 0.6, hat, 0, 2.68, 0, {}, 16).cyl(0.38, 0.375, 0.12, WHT, 0, 2.46, 0, {}, 16);
     if (ht === 'Bunny ears') for (const x of [-1, 1]) k.add(new THREE.CapsuleGeometry(0.1, 0.5, 4, 8), hat, 0.2 * x, 2.8, 0, { rz: -0.18 * x }).add(new THREE.CapsuleGeometry(0.05, 0.36, 3, 6), PNK, 0.2 * x, 2.8, 0.07, { rz: -0.18 * x });

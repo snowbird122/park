@@ -9,20 +9,20 @@ export const DAY = 120; // seconds in a park day
 export const ITEMS = {
   path: { cat: 'path', name: 'Path', cost: 10, w: 1, d: 1, h: 3.4, tip: 'Hold A and walk to lay it. Guests only walk on paths.' },
 
-  slide: { cat: 'ride', name: 'Helter Skelter', cost: 700, w: 2, d: 2, h: 13, cap: 8, time: 13, fun: 3, thrill: 1.5, sick: 0.3, price: 3, upkeep: 35, tip: 'Cheap and cheerful. Good first ride.' },
+  slide: { cat: 'ride', name: 'Spiral Slide', cost: 700, w: 2, d: 2, h: 13, cap: 8, time: 13, fun: 3, thrill: 1.5, sick: 0.3, price: 3, upkeep: 35, tip: 'Cheap and fun. Good first ride.' },
   carousel: { cat: 'ride', name: 'Carousel', cost: 1500, w: 3, d: 3, h: 9, cap: 16, time: 24, fun: 4, thrill: 1, sick: 0.5, price: 5, upkeep: 60, tip: 'Gentle. Nearly everyone likes it.' },
-  teacups: { cat: 'ride', name: 'Twirly Teacups', cost: 1800, w: 3, d: 3, h: 4, cap: 16, time: 22, fun: 4.6, thrill: 3.5, sick: 4, price: 5, upkeep: 70, tip: 'Spinny! Some tummies will not agree.' },
+  teacups: { cat: 'ride', name: 'Twirly Teacups', cost: 1800, w: 3, d: 3, h: 4, cap: 16, time: 22, fun: 4.6, thrill: 3.5, sick: 4, price: 5, upkeep: 70, tip: 'Spinny! Some guests will feel sick.' },
   swings: { cat: 'ride', name: 'Sky Swings', cost: 2600, w: 3, d: 3, h: 15, cap: 16, time: 26, fun: 5.5, thrill: 5, sick: 2, price: 6, upkeep: 100, tip: 'Swing out over the park.' },
-  ship: { cat: 'ride', name: 'Swinging Ship', cost: 3200, w: 4, d: 2, h: 16, cap: 20, time: 28, fun: 6, thrill: 6.5, sick: 3.5, price: 8, upkeep: 130, tip: 'A proper thrill for brave guests.' },
-  wheel: { cat: 'ride', name: 'Big Wheel', cost: 3800, w: 5, d: 2, h: 24, cap: 24, time: 42, fun: 5.6, thrill: 1.5, sick: 0, price: 7, upkeep: 110, tip: 'Calm, with the best view in the park.' },
+  ship: { cat: 'ride', name: 'Swinging Ship', cost: 3200, w: 4, d: 2, h: 16, cap: 20, time: 28, fun: 6, thrill: 6.5, sick: 3.5, price: 8, upkeep: 130, tip: 'A real thrill for brave guests.' },
+  wheel: { cat: 'ride', name: 'Ferris Wheel', cost: 3800, w: 5, d: 2, h: 24, cap: 24, time: 42, fun: 5.6, thrill: 1.5, sick: 0, price: 7, upkeep: 110, tip: 'Calm, with the best view in the park.' },
   drop: { cat: 'ride', name: 'Drop Tower', cost: 4200, w: 2, d: 2, h: 29, cap: 12, time: 20, fun: 7, thrill: 8.5, sick: 2.5, price: 9, upkeep: 160, tip: 'Up slowly. Down very quickly.' },
   coaster: { cat: 'ride', name: 'Roller Coaster', cost: 1200, w: 6, d: 2, h: 7.5, cap: 12, time: 0, fun: 5, thrill: 5, sick: 2, price: 8, upkeep: 120, tip: 'Place the station, then draw the track yourself.' },
 
   burgers: { cat: 'shop', name: 'Burgers', cost: 500, w: 1, d: 1, h: 6, need: 'hunger', price: 8, stock: 2, upkeep: 25, tip: 'Fixes hungry guests.' },
-  drinks: { cat: 'shop', name: 'Drinks', cost: 350, w: 1, d: 1, h: 6, need: 'thirst', price: 4, stock: 0.7, upkeep: 20, tip: 'Fixes thirsty guests. Then they need toilets...' },
+  drinks: { cat: 'shop', name: 'Drinks', cost: 350, w: 1, d: 1, h: 6, need: 'thirst', price: 4, stock: 0.7, upkeep: 20, tip: 'Fixes thirsty guests. Then they need restrooms...' },
   icecream: { cat: 'shop', name: 'Ice Cream', cost: 400, w: 1, d: 1, h: 6, need: 'treat', price: 5, stock: 1, upkeep: 20, tip: 'A happy little treat.' },
   toilets: { cat: 'shop', name: 'Restrooms', cost: 300, w: 1, d: 1, h: 5, need: 'loo', price: 0, stock: 0, upkeep: 20, tip: 'Free makes guests happiest.' },
-  balloons: { cat: 'shop', name: 'Balloons', cost: 450, w: 1, d: 1, h: 6, need: 'gift', price: 7, stock: 1, upkeep: 20, tip: 'Happy guests buy one and carry it round.' },
+  balloons: { cat: 'shop', name: 'Balloons', cost: 450, w: 1, d: 1, h: 6, need: 'gift', price: 7, stock: 1, upkeep: 20, tip: 'Happy guests buy one and carry it around.' },
 
   tree: { cat: 'nature', name: 'Round Tree', cost: 20, w: 1, d: 1, h: 5.5, pretty: 1, tip: 'Pretty spots make guests happier and rides more exciting.' },
   pine: { cat: 'nature', name: 'Pine Tree', cost: 20, w: 1, d: 1, h: 6.5, pretty: 1, tip: 'Pretty spots make guests happier and rides more exciting.' },
@@ -30,8 +30,8 @@ export const ITEMS = {
   flowers: { cat: 'nature', name: 'Flower Bed', cost: 15, w: 1, d: 1, h: 1, pretty: 1, tip: 'Lots of color for not much money.' },
   hedge: { cat: 'nature', name: 'Bunny Hedge', cost: 60, w: 1, d: 1, h: 3.5, pretty: 2, tip: 'Clipped into a bunny, with great care.' },
   bench: { cat: 'nature', name: 'Bench', cost: 20, w: 1, d: 1, h: 1.5, pretty: 0.4, near: true, tip: 'By a path, it helps tired guests stay longer.' },
-  bin: { cat: 'nature', name: 'Trash can', cost: 20, w: 1, d: 1, h: 1.5, pretty: 0, near: true, tip: 'By a path near food, it stops most litter.' },
-  lamp: { cat: 'nature', name: 'Lamp', cost: 20, w: 1, d: 1, h: 4, pretty: 0.6, tip: 'A smart old-fashioned lamp.' },
+  bin: { cat: 'nature', name: 'Trash Can', cost: 20, w: 1, d: 1, h: 1.5, pretty: 0, near: true, tip: 'By a path near food, it stops most litter.' },
+  lamp: { cat: 'nature', name: 'Lamp', cost: 20, w: 1, d: 1, h: 4, pretty: 0.6, tip: 'A nice old-fashioned lamp.' },
   gnome: { cat: 'nature', name: 'Giant Gnome', cost: 150, w: 1, d: 1, h: 6, pretty: 3, tip: 'He is watching over your park.' },
   fountain: { cat: 'nature', name: 'Fountain', cost: 280, w: 2, d: 2, h: 4, pretty: 4, tip: 'The heart of a good square.' },
 };

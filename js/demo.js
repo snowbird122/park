@@ -14,7 +14,7 @@ const SHAPES = [
 ];
 export function coaster(p, fx = 18, fz = 9) {
   const b = place(p, 'coaster', fx, fz); if (!b) return null;
-  for (const S of SHAPES) { for (const [n, x, y] of S) { if (n === 'loop') { for (let i = 0; i < 10; i++) if (Math.abs(p.head(b, 'F').p) > 0.2) p.draw(b, 'F', 0, 0); p.drawLoop(b); continue; } for (let i = 0; i < n; i++) if (p.draw(b, 'F', x, y)) break; } if (!p.finish(b)) return b; while (p.undraw(b, 'F')); }
+  for (const S of SHAPES) { for (const [n, x, y] of S) { if (n === 'loop') { for (let i = 0; i < 10; i++) if (Math.abs(p.head(b, 'F').p) > 0.2) p.draw(b, 'F', 0, 0); p.drawLoop(b); continue; } for (let i = 0; i < n; i++) if (p.draw(b, 'F', x, y)) break; } if (!p.finish(b, true)) return b; while (p.undraw(b, 'F')); }
   p.sell(b); return null;
 }
 export function demoPark(guests = 260) {

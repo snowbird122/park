@@ -1,5 +1,5 @@
 // Fast checks of the game rules, with no screen: track drawing, building, saving, money.
-import { Park, rng } from '../js/sim.js'; import { ITEMS, GATE, GW, GH } from '../js/data.js'; import { connect, Track, extend, loop, flip, LOW } from '../js/track.js';
+import { Park, rng } from '../js/sim.js'; import { demoPark } from '../js/demo.js'; import { ITEMS, GATE, GW, GH } from '../js/data.js'; import { connect, Track, extend, loop, flip, LOW } from '../js/track.js';
 let bad = 0; const ok = (n, c, i = '') => { console.log((c ? 'ok   ' : 'FAIL ') + n, i); if (!c) bad++; };
 const rich = s => { const p = new Park(s); p.cash = 1e6; return p; };
 // Random coasters: draw at random, close, check shape
@@ -28,5 +28,24 @@ const rich = s => { const p = new Park(s); p.cash = 1e6; return p; };
   const p = new Park(9); ok('cannot build on path', !p.check('tree', ...GATE).ok); ok('cannot build outside', !p.check('wheel', GW - 2, 3).ok); p.cash = 5; ok('cannot overspend', !p.build('carousel', 3, 3).ok); p.cash = 90000; ok('entrance path stays', p.clear(...GATE) === null);
   const R = rng(1), T = Object.keys(ITEMS); let err = ''; try { for (let i = 0; i < 2500; i++) { const x = R() * GW | 0, z = R() * GH | 0, r = R(); if (r < 0.35) p.build('path', x, z); else if (r < 0.7) p.build(T[R() * T.length | 0], x, z, R() * 4 | 0); else if (r < 0.85) p.clear(x, z); else if (r < 0.9) { const c = p.list.find(b => b.type === 'coaster' && !b.open); if (c) { for (let k = 0; k < 40; k++) p.draw(c, 'F', R() - 0.5, R()); p.finish(c); } } else for (let k = 0; k < 10; k++) p.update(0.1); if (i % 500 === 499) { const q = Park.load(JSON.parse(JSON.stringify(p.save()))); if (q.list.length !== p.list.length) err = 'lost things in save'; } p.cash = Math.max(p.cash, 20000); if (!Number.isFinite(p.cash + p.rating + p.happy)) { err = 'bad number'; break; } } } catch (e) { err = e.stack; } ok('2,500 random actions', !err, err);
   const seen = new Set(); let dup = 0; for (const b of p.list) if (b.q) for (const g of b.q.concat(b.riders)) { if (seen.has(g)) dup++; seen.add(g); } ok('no guest in two places', !dup); ok('riders all belong to a ride', p.guests.filter(g => g.state === 'ride' || g.state === 'queue').every(g => seen.has(g)));
+}
+{ // wherever a station may stand, a beginner can draw something and join it up, even when paths are laid round it later
+  const base = [new Park(1), new Park(2), demoPark(0)].map(p => { p.cash = 1e6; return JSON.stringify(p.save(true)); }), S = [[[40, 0, 1], [20, 0, 0], [40, 0, -1]], [[16, .6, 1], [30, 0, .6], [60, .5, -.4]], [[14, 0, 0]], [[70, -.7, .5], [50, 0, -1]], [[30, 0, 1], [60, 1, 0]]]; let n = 0, done = 0, first = 0, ms = 0; const R = rng(7), why = {};
+  for (const [k, o] of base.entries()) for (let i = 0, got = 0; i < 900 && got < 26; i++) {
+    const q = Park.load(JSON.parse(o)), x = R() * GW | 0, z = R() * GH | 0, r = R() * 4 | 0; if (!q.check('coaster', x, z, r).ok) continue; got++; n++; const b = q.build('coaster', x, z, r).b;
+    for (let j = 0; j < 500; j++) q.build(R() < 0.8 ? 'path' : 'burgers', x - 7 + R() * 20 | 0, z - 7 + R() * 16 | 0, 0);
+    for (const [m, sx, sy] of S[got % S.length]) for (let j = 0; j < m; j++) if (q.draw(b, 'F', sx, sy)) break;
+    if (b.F.length < 12) { while (q.undraw(b, 'F')); const up = q.ramp(b, 'F'); if (up) q.lay(b, 'F', up); } // blocked: climb out the clear way
+    if (!b.F.length) { why['cannot start ' + k] = (why['cannot start ' + k] || 0) + 1; continue; } let t = performance.now(), w = q.finish(b); ms = Math.max(ms, performance.now() - t); if (!w) first++; if (/Press Y again/.test(w)) w = q.finish(b); if (!w) done++; else why[w] = (why[w] || 0) + 1;
+  }
+  ok('any station can be finished', done / n >= 0.95, `${done}/${n} (${first} first press), slowest ${ms.toFixed(0)} ms ${JSON.stringify(why)}`);
+}
+{ // money and closing
+  const p = rich(4), b = p.build('coaster', 14, 14, 0).b, go = (e, n, y) => { for (let i = 0; i < n; i++) p.draw(b, e, 0, y); }; let c = p.cash; go('F', 30, 1); while (p.undraw(b, 'F')); ok('taking back new track costs nothing', Math.abs(p.cash - c) < 1);
+  c = p.cash; go('F', 40, 1); go('F', 30, -1); p.finish(b, true); const paid = c - p.cash; b.age = 20; b.born = -99; p.reopenTrack(b); while (p.undraw(b, 'F')); const back = p.cash - (c - paid), credit = b.credit; ok('old track gives back only part', back < paid * 0.3 && back > 0, `${back.toFixed(0)} of ${paid.toFixed(0)}, credit ${credit.toFixed(0)}`);
+  const q = Park.load(JSON.parse(JSON.stringify(p.save()))), b2 = q.list.find(v => v.type === 'coaster'); ok('credit is saved', Math.abs(b2.credit - credit) < 1); c = p.cash; go('F', 20, 1); ok('credit pays for new track', p.cash === c && b.credit < credit); while (p.undraw(b, 'F')); ok('credit never turns into cash', Math.abs(p.cash - c) < 1 && Math.abs(b.credit - credit) < 1);
+  go('F', 40, 1); go('F', 10, -1); const w = p.drawLoop(b); ok('loop levels out by itself', !w || /fast enough/.test(w), w); p.finish(b, true); const t = b.track; p.update(0.05); b.state = 'run'; b.hurry = true; b.players = 1; b.v = 0; b.s = 30; const s0 = b.s; for (let i = 0; i < 20; i++) p.update(0.05); const slow = b.s - s0; b.players = 0; b.s = 30; b.v = 0; for (let i = 0; i < 20; i++) p.update(0.05); ok('train never rushes a player on board', b.s - s0 > slow * 2 && t, `${slow.toFixed(1)} m against ${(b.s - s0).toFixed(1)} m`);
+  const z = new Park(3); z.cash = -90000; for (let i = 0; i < 3000 && !z.closed; i++) z.update(0.1); ok('bank closes the park and it stays closed', z.closed && Park.load(JSON.parse(JSON.stringify(z.save()))).closed);
+  const m = new Park(3); m.day = 4; const m0 = m.missing(); m.cash = 1e5; for (const [t, x] of [['burgers', 1], ['drinks', 2], ['toilets', 3]]) m.build(t, GATE[0] + x, GATE[1] - 9, 0); ok('missing food, drinks and restrooms count', m0 === 3 && m.missing() === 0, `${m0} then ${m.missing()}`);
 }
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); process.exit(bad ? 1 : 0);

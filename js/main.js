@@ -33,7 +33,7 @@ const G = {
   pause(v) { this.paused = v; this.toast(v ? 'The clock has stopped. You can still build' : 'The clock is going again', 'info'); },
   saved() { return this.savedO; },
   save(loud) { if (this.scene !== 'play' || this.test || this.p.closed) return; const ok = savePark(this.p); this.savedAt = ok ? performance.now() : 0; this.saveT = 0; if (loud || !ok) this.toast(ok ? 'Saved' : 'Could not save on this Xbox profile', ok ? 'good' : 'bad'); },
-  begin(o, snaps) { let p; try { p = o ? Park.load(o) : new Park(Math.random() * 1e9 | 0); if (snaps) p.snaps = snaps; } catch (e) { this.toast('That park could not be opened', 'bad'); return; } this.p = p; view.setPark(p); for (const q of this.players) q.fresh(); this.scene = 'play'; this.paused = false; this.ui.middle(null); this.ui.toasts.length = 0; for (const c of cams) c.fresh = true; this.save(); if (!o) { this.toast('Welcome to your new park! Press X to build your first ride', 'goal'); } },
+  begin(o, snaps) { let p; try { p = o ? Park.load(o) : new Park(Math.random() * 1e9 | 0); if (snaps) p.snaps = snaps; } catch (e) { this.toast('That park could not be opened', 'bad'); return; } this.p = p; view.setPark(p); for (const q of this.players) q.fresh(); this.scene = 'play'; this.paused = false; this.ui.middle(null); this.ui.toasts.length = 0; for (const c of cams) c.fresh = true; this.save(); if (p.closed) return this.ui.middle('over'); if (!o) { this.toast('Welcome to your new park! Press X to build your first ride', 'goal'); } },
   toTitle() { this.save(); this.calm(); this.scene = 'title'; this.savedO = store.json('save'); this.ui.middle('start'); },
   calm() { for (const q of this.players) { q.off(); q.panel = null; q.mode = 'walk'; q.y = 0; } },
   async sendPark() { this.save(); this.ui.middle('busy', { text: 'Sending your park…' }); let code = ''; try { code = await sendPark(JSON.stringify(this.p.save())); } catch (e) { } this.ui.middle('sent', { code }); },
@@ -42,16 +42,16 @@ const G = {
 };
 G.ui = new UI(G); G.players = [new Player(G, 0), new Player(G, 1)];
 G.players.forEach((q, i) => { const l = store.json('look' + i); if (l) { Object.assign(q.look, l); try { view.builders[i].dress(q.look); } catch (e) { } } }); { const s = store.json('sound'); if (s) sound.set(s[0], s[1]); }
-G.savedO = store.json('save'); function backdrop() { try { return G.savedO ? Park.load(G.savedO) : demoPark(220); } catch (e) { G.savedO = null; return demoPark(220); } }
+G.savedO = store.json('save'); function backdrop() { try { return G.savedO && !G.savedO.closed ? Park.load(G.savedO) : demoPark(220); } catch (e) { G.savedO = null; return demoPark(220); } }
 
 // ---------- Joining and buttons ----------
 function buttons(dt) {
-  const ds = devices(dt), P = G.players; for (const q of P) q.d = idle(); if (ds.some(d => d.hit.A || d.hit.B || d.hit.X || d.hit.Y)) sound.wake();
+  const ds = devices(dt), P = G.players; for (const q of P) { q.d = idle(); if (q.dev === null || ds.some(d => d.id === q.dev)) q.away = 0; else if ((q.away += dt) > 20 && q.mate && !q.mate.away) { q.off(); q.fresh(); q.dev = null; G.toast(`Player ${q.n + 1} has left. Press A on a controller to join again`, 'info'); } } if (ds.some(d => d.hit.A || d.hit.B || d.hit.X || d.hit.Y)) sound.wake();
   for (const d of ds) {
     let who = P.findIndex(q => q.dev === d.id);
     if (G.test) { if (G.test.done ? d.hit.A || d.hit.B : d.hit.B) endTest(); continue; }
     if (who < 0) { // a new controller, or one taking over from a controller that switched off
-      if (!d.hit.A) continue; who = P.findIndex(q => q.dev === null); if (who < 0) who = P.findIndex(q => !ds.some(e => e.id === q.dev)); if (who < 0) continue; const q = P[who], back = q.dev !== null; q.dev = d.id; sound.play('join'); buzz(d, 200, 0.7); if (back) continue;
+      if (!d.hit.A) continue; who = P.findIndex(q => q.dev !== null && !ds.some(e => e.id === q.dev)); if (who < 0) who = P.findIndex(q => q.dev === null); if (who < 0) continue; const q = P[who], back = q.dev !== null; q.dev = d.id; sound.play('join'); buzz(d, 200, 0.7); q.away = 0; if (back) continue;
       if (G.scene === 'title') { if (!G.ui.mid) G.ui.middle('start'); } else { const o = P[1 - who]; q.fresh(); if (o.joined && o.mode !== 'draw' && !o.on) { q.x = o.x + 1.5; q.z = o.z; } G.toast(`Player ${who + 1} is here!`, 'good'); } continue;
     }
     P[who].d = d; if (G.ui.mid) { G.ui.input(G.ui.mid, d); P[who].d = idle(); P[who].d.pad = d.pad; }
@@ -61,7 +61,7 @@ function buttons(dt) {
 // ---------- Cameras ----------
 const cams = [0, 1].map(() => ({ cam: new THREE.PerspectiveCamera(38, 1, 0.4, 1100), pos: V3(0, 30, 60), at: V3(), up: V3(0, 1, 0), fov: 38, fresh: true, kind: '', t: 0, x: 0, z: 0 })), T = { pos: V3(), at: V3(), up: V3(0, 1, 0), fov: 38, k: 8 }, q1 = V3(), q2 = V3(), q3 = V3(); let split = false, zoom = 32;
 function walkCam(x, z, dist, side = 0) { T.up.set(0, 1, 0); T.fov = 38; T.k = 9; T.pos.set(x - side * dist, dist * 0.72, z + dist * 0.78); T.at.set(x - side * dist, 0.8, z - dist * 0.05); }
-function drawCam(q, side) { const h = G.p.head(q.b, q.end), c = Math.cos(h.w), s = Math.sin(h.w); T.up.set(0, 1, 0); T.fov = 52; T.k = 4.5; T.pos.set(h.x - s * 19 - c * 8, h.y + 13, h.z - c * 19 + s * 8); T.at.set(h.x - s, h.y - 1.5 + Math.sin(h.p) * 3, h.z - c); T.pos.y = Math.max(5, T.pos.y); }
+function drawCam(q, side) { const h = G.p.head(q.b, q.end), c = Math.cos(h.w), s = Math.sin(h.w); T.up.set(0, 1, 0); T.fov = 52; T.k = 4.5; const l = Math.min(1, q.b[q.end].length / 26), back = l * 19 - 3, off = 21 - l * 13, up = 14 - l, on = 5 - l * 4; T.pos.set(h.x - s * back - c * off, h.y + up, h.z - c * back + s * off); T.at.set(h.x + s * (on - 2), h.y - 1.5 + Math.sin(h.p) * 3, h.z + c * (on - 2)); T.pos.y = Math.max(5, T.pos.y); }
 function rideCam(q) {
   const b = q.ride, m = q.seatAt, tr = b.track, mode = !m ? (tr ? 3 : 0) : tr ? q.camMode : q.camMode; T.up.set(0, 1, 0); T.fov = 58; T.k = 14;
   if (m) { q1.setFromMatrixPosition(m); q2.setFromMatrixColumn(m, 2).normalize(); q3.setFromMatrixColumn(m, 1).normalize(); }
@@ -108,14 +108,14 @@ let coinT = 0, lastRed = 0;
 function events() {
   const p = G.p, E = p.events; if (!E.length) return; for (const e of E) {
     if (e.kind === 'cash') { view.coin(e.x, e.z); if (coinT <= 0) { coinT = 0.3; sound.play('coin'); } continue; } if (G.scene !== 'play' || G.test) continue;
-    if (e.kind === 'day') { const y = p.past[p.past.length - 1], v = y.gate + y.rides + y.shops + y.upkeep + y.wages + y.stock + y.interest; G.toast(`Day ${p.day}. Yesterday the park ${v >= 0 ? 'made' : 'lost'} ${money(Math.abs(v))}`, v >= 0 ? 'good' : 'bad'); continue; }
+    if (e.kind === 'day') { const y = p.past[p.past.length - 1], v = y.gate + y.rides + y.shops + y.upkeep + y.wages + y.stock + y.interest; G.toast(`Day ${p.day}. Yesterday the park ${v >= 0 ? 'made' : 'lost'} ${money(Math.abs(v))}, not counting building and rewards`, v >= 0 ? 'good' : 'bad'); continue; }
     if (e.text) G.toast(e.text, e.kind); sound.play({ goal: 'goal', good: 'good', bad: 'bad', red: 'alarm', closed: 'closed', no: 'no' }[e.kind] || 'move'); if (e.kind === 'goal') for (const q of G.players) if (q.joined) { view.confetti(q.x, q.y + 3, q.z, 60); q.buzz(300, 0.6); }
     if (e.kind === 'closed') { G.calm(); store.set('save', JSON.stringify(p.save())); G.ui.middle('over'); }
   } E.length = 0;
 }
 function update(dt) {
   G.time += dt; if (coinT > 0) coinT -= dt; buttons(dt); const p = G.p, live = G.scene === 'play' && !G.test;
-  if (live && !G.ui.mid) for (const q of G.players) if (q.joined) q.update(dt); if (!(live && (G.paused || G.ui.mid))) p.update(dt); if (G.p !== p) return;
+  if (live && !G.ui.mid) for (const q of G.players) if (q.joined) q.update(dt); if (!(live && (G.paused || G.ui.mid || G.players.every(q => !q.joined || q.away > 1)))) p.update(dt); if (G.p !== p) return;
   events(); view.update(dt, performance.now()); for (const q of G.players) if (live) q.show(dt); else { view.builders[q.n].g.visible = false; view.arrow(q.n, false); view.ghost(q.n, null); view.ring(q.n, null); }
   if (p.red && live && p.red !== lastRed && (p.red % 30 === 0 || p.red <= 5)) sound.play('alarm'); lastRed = p.red;
   if (live) { G.saveT += dt; if (G.saveT > 20) G.save(); } let v = 0; for (const q of G.players) if (q.on && q.ride && q.ride.track) v = Math.max(v, q.ride.v); sound.bed('rain', view.wet * 0.1); sound.bed('crowd', Math.min(0.05, p.guests.length * 0.00025)); sound.bed('wind', v > 6 ? Math.min(0.22, (v - 6) * 0.012) : 0, 400 + v * 45); sound.bed('rumble', v > 1 ? Math.min(0.35, v * 0.016) : 0); sound.tick();
@@ -152,7 +152,7 @@ function finishTest() {
 // ---------- Screens ----------
 function hud() { const t = G.test, any = G.players.some(q => q.joined); $('title').style.display = !t && G.scene === 'title' && !any ? 'flex' : 'none'; $('testing').style.display = t && !t.done ? 'block' : 'none'; $('results').style.display = t && t.done ? 'flex' : 'none'; }
 function fail(m) { $('oops').style.display = 'flex'; $('oopsmsg').textContent = m; }
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); G.save(); fail('The 3D picture crashed' + (G.test && !G.test.done ? ` during "${STEPS[G.test.i].name}"` : '') + '. Your park is saved. Reload the page to carry on.'); });
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); G.save(); fail('The 3D picture crashed' + (G.test && !G.test.done ? ` during "${STEPS[G.test.i].name}"` : '') + '. Your park is saved. Reload the page to keep playing.'); });
 let last = 0, manual = false;
 function frame(now) { if (!manual) requestAnimationFrame(frame); const ms = Math.min(1000, last ? now - last : 16.7); last = now; if (window.__locked || document.hidden) return; tick(ms); smooth(ms); }
 function tick(ms) {
