@@ -11,6 +11,10 @@ with sync_playwright() as p:
         press(pad, 'X')
         while ev(f'{P}[{pad}].panel.tab') != tab: press(pad, 'RB')
         g.pick(pad, name)
+    def wait_plans(n=0):
+        for _ in range(200):
+            g.tick(3)
+            if ev(f'(()=>{{const q={P}[{n}].panel;return !!(q&&q.plans&&Object.keys(q.plans).length===3)}})()'): return
     def pilot(pad, n, x, y): g.stick(pad, x, y); g.hold(pad, 'A'); g.sim(n); g.hold(pad, 'A', False); g.stick(pad); g.sim(1)
     if PART == 'basics':
         ok('locked at first', ev('window.__locked===true')); g.pg.fill('#lockin', 'wrong'); g.pg.keyboard.press('Enter'); ok('wrong password refused', ev('window.__locked===true')); g.pg.fill('#lockin', ' ' + PW.title() + ' '); g.pg.keyboard.press('Enter'); ok('right password opens it', ev('window.__locked===false'))
@@ -33,15 +37,18 @@ with sync_playwright() as p:
         ok('book pages turn', ev(f'{P}[0].panel.tab') == 0); press(0, 'B'); press(1, 'B'); ok('B closes', ev(f'{P}.every(q=>!q.panel)'))
         ev('__pads[0].connected=false'); g.sim(3); ev('__pads.push({...__pads[0],index:2,connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))})'); g.sim(1); press(2, 'A'); ok('a reconnected pad takes over', ev(f'{P}[0].dev') == 'p2')
     if PART == 'coaster':
-        begin(); put(0, -2, 24, 3.14); put(1, 6, 30); place(0, 0, 'Roller'); g.shot('station'); press(0, 'A'); ok('station leads straight to drawing', ev(f'{P}[0].mode') == 'draw', ev(f'{P}[0].err')); g.tick(10); g.shot('draw0')
+        begin(); put(0, -2, 24, 3.14); put(1, 6, 30); place(0, 0, 'Roller'); g.shot('station'); press(0, 'A'); ok('station opens the coaster menu', ev(f'{P}[0].panel&&{P}[0].panel.kind') == 'pick', ev(f'{P}[0].err')); wait_plans(); g.shot('pick')
+        PL = f'Object.values({P}[0].panel.plans).map(q=>q&&Math.round(q.cost))'; q = ev(PL); ok('all three sizes fit an empty park', all(q), q); c = ev(f'{K}.cash'); press(0, 'A'); g.sim(3); ok('one press builds the little one', ev(f'{P}[0].panel&&{P}[0].panel.kind') == 'made' and ev(f'{P}[0].panel.b.open'), ev(f'{P}[0].err')); ok('and costs what it said', abs(c - ev(f'{K}.cash') - q[0]) < 3, c - ev(f'{K}.cash')); g.tick(20); g.shot('littlemade'); press(0, 'B'); g.tick(30); g.shot('little')
+        ev(f'(()=>{{const p={K},b=p.list.find(b=>b.type==="coaster");p.reopenTrack(b);b.F.forEach(q=>q.old=false);while(p.undraw(b,"F"));p.cash=60000;const h=b;{P}[0].x=b.x;{P}[0].z=b.z+6}})()'); g.sim(2); press(0, 'A'); wait_plans()
+        g.pick(0, 'Draw it myself'); ok('or draw it yourself', ev(f'{P}[0].mode') == 'draw', ev(f'{P}[0].err')); g.tick(10); g.shot('draw0')
         press(0, 'Y'); ok('cannot join up yet, says why', ev(f'{P}[0].err') != '', ev(f'{P}[0].err'))
-        pilot(0, 60, 0, -1); g.tick(12); g.shot('draw1'); n = ev(f'{P}[0].b.F.length'); ok('track grows', n > 15, n); g.hold(0, 'B'); g.sim(15); g.hold(0, 'B', False); ok('B takes it back', ev(f'{P}[0].b.F.length') < n - 5)
+        pilot(0, 60, 0, -1); g.sim(120); g.tick(12); g.shot('draw1'); h = ev('document.getElementById("h0").innerText'); ok('high up, it says how to come down', 'stick down' in h, h.replace(chr(10), ' ')); y = ev(f'{K}.head({P}[0].b,"F").y'); g.stick(0, 0, 1); g.hold(0, 'A'); g.sim(30); h = ev('document.getElementById("h0").innerText'); ok('says to keep holding while it bends over', 'Keep holding' in h, h[:200]); g.sim(150); g.hold(0, 'A', False); g.stick(0); y2 = ev(f'{K}.head({P}[0].b,"F").y'); ok('and pulling the stick down does come down', y2 < y - 5, (y, y2)); g.tick(12); g.shot('down'); n = ev(f'{P}[0].b.F.length'); ok('track grows', n > 15, n); g.hold(0, 'B'); g.sim(15); g.hold(0, 'B', False); ok('B takes it back', ev(f'{P}[0].b.F.length') < n - 5)
         press(1, 'RB'); ok('partner takes the other end', ev(f'{P}[1].mode+{P}[1].end') == 'drawB'); press(0, 'LB'); ok('cannot take an end in use', ev(f'{P}[0].end') == 'F'); pilot(1, 30, 0, 0); g.tick(20); g.shot('draw2'); ok('back end grows', ev(f'{P}[1].b.B.length') > 5)
         press(1, 'RB'); ok('RB leaves for later', ev(f'{P}[1].mode') == 'walk'); press(0, 'RB'); g.sim(3)
         # finish it from the rules, then join it up with the real button
         r = ev(f'''(()=>{{const p={K},b=p.list.find(b=>b.type==="coaster");while(p.undraw(b,"F"));while(p.undraw(b,"B"));b.spent=b.spent||0;p.cash=60000;const out=[];const go=(n,x,y)=>{{for(let i=0;i<n;i++){{const w=p.draw(b,"F",x,y);if(w){{out.push(w);break}}}}}};window.__go=go;
         const s=b.rot; go(8,0,0);go(40,0,1);go(6,0,-1);out.push(p.head(b,"F").y);return out}})()'''); print(r)
-        put(0, *ev(f'(()=>{{const b={K}.list.find(b=>b.type==="coaster");return [b.x,b.z+6]}})()')); g.sim(2); press(0, 'A'); ok('A carries on building', ev(f'{P}[0].mode') == 'draw'); g.sim(5); t = ev(f'(()=>{{const t=performance.now();const w={K}.finish({P}[0].b);{P}[0].b.ask=null;return [performance.now()-t,w]}})()'); print('finish took', t)
+        put(0, *ev(f'(()=>{{const b={K}.list.find(b=>b.type==="coaster");return [b.x,b.z+6]}})()')); g.sim(2); press(0, 'A'); g.tick(3); g.shot('unfinished'); g.pick(0, 'Keep drawing'); ok('A carries on building', ev(f'{P}[0].mode') == 'draw'); g.sim(5); t = ev(f'(()=>{{const t=performance.now();const w={K}.finish({P}[0].b);{P}[0].b.ask=null;return [performance.now()-t,w]}})()'); print('finish took', t)
         for turn in (1, -1):
             if ev(f'{P}[0].b.open'): break
             for n in (20, 35, 50, 65, 80):
@@ -49,14 +56,14 @@ with sync_playwright() as p:
                 if not w: break
             print(turn, n, w)
         ok('joined up', ev(f'{P}[0].b&&{P}[0].b.open')); ev(f'{K}.reopenTrack({K}.list.find(b=>b.type==="coaster"))'); g.sim(2)
-        if ev(f'{P}[0].mode') != 'draw': press(0, 'A')
+        if ev(f'{P}[0].mode') != 'draw': press(0, 'A'); g.pick(0, 'Keep drawing')
         press(0, 'Y'); ok('Y joins it up and shows scores', ev(f'{P}[0].panel&&{P}[0].panel.kind') == 'made', ev(f'{P}[0].err')); g.shot('made'); press(0, 'A'); g.sim(400); ok('both on the train', ev(f'{P}.every(q=>q.on)'), ev(f'{P}.map(q=>q.mode)')); g.sim(200); g.tick(20); g.shot('chase')
         for v in (1, 2, 3): press(0, 'X'); g.tick(25); g.shot(f'view{v}')
         press(0, 'X'); lap = ev('(()=>{const b=__game.G.players[0].ride;let n=0;while(b.state!=="load"&&n<9000){__game.update(1/30);n++}return n/30})()'); ok('train comes home', lap < 250, lap); ok('controllers buzzed', ev('window.__buzzed') > 0, ev('window.__buzzed')); press(0, 'B'); press(1, 'B'); ok('off again', ev(f'{P}.every(q=>q.mode==="walk")')); g.tick(40); g.shot('after')
         press(0, 'A'); g.sim(1); print('panel', ev(f'{P}[0].panel&&{P}[0].panel.kind')); g.shot('cpanel'); ev(f'{P}[0].panel&&({P}[0].ride=null)'); g.pick(0, 'Sell it'); ok('selling asks first', ev(f'{K}.list.some(b=>b.type==="coaster")')); press(0, 'A'); ok('then sells', not ev(f'{K}.list.some(b=>b.type==="coaster")')); g.sim(5)
     if PART == 'people':
         HELP = lambda n: ev(f'document.getElementById("h{n}").innerText')
-        begin(); ev(f'{K}.cash=50000'); put(0, -2, 24, 3.14); put(1, 6, 30); place(0, 0, 'Roller'); press(0, 'A'); g.sim(2); g.tick(20); ok('player 1 has the front', ev(f'{P}[0].mode+{P}[0].end') == 'drawF'); g.shot('drawstart'); h = HELP(1); ok('partner is offered help, not a second start', 'Help build' in h and 'Keep building' not in h, h)
+        begin(); ev(f'{K}.cash=50000'); put(0, -2, 24, 3.14); put(1, 6, 30); place(0, 0, 'Roller'); press(0, 'A'); g.pick(0, 'Draw it myself'); g.sim(2); g.tick(20); ok('player 1 has the front', ev(f'{P}[0].mode+{P}[0].end') == 'drawF'); g.shot('drawstart'); h = HELP(1); ok('partner is offered help, not a second start', 'Help build' in h and 'Keep building' not in h, h)
         press(1, 'RB'); g.sim(2); ok('partner has the back', ev(f'{P}[1].mode+{P}[1].end') == 'drawB'); press(0, 'RB'); g.sim(2); ok('1 steps out', ev(f'{P}[0].mode') == 'walk'); put(0, *ev(f'(()=>{{const b={K}.list.find(b=>b.type==="coaster");return [b.x,b.z+6]}})()')); g.sim(2); press(0, 'A'); g.sim(2); ok('1 comes back to the free end', ev(f'{P}[0].mode==="draw"&&{P}[0].end!=={P}[1].end'), ev(f'{P}.map(q=>q.mode+q.end)'))
         ev('__pads[1].connected=false'); g.sim(60); g.tick(3); ok('says the controller is off', "Player 2's controller is off" in HELP(1), HELP(1)); ok('and lets go of the track', ev(f'{P}[1].mode') == 'walk'); g.shot('off'); g.sim(700); g.tick(2); ok('leaves after a while', ev(f'{P}[1].dev') is None and not ev(f'{P}[1].joined')); g.shot('left')
         ev('__pads[1].connected=true'); g.sim(3); press(1, 'A'); ok('can join again', ev(f'{P}[1].dev') == 'p1' and ev(f'{P}[1].joined')); press(0, 'RB'); g.sim(3)

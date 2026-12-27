@@ -16,7 +16,7 @@ export const ITEMS = {
   ship: { cat: 'ride', name: 'Swinging Ship', cost: 3200, w: 4, d: 2, h: 16, cap: 20, time: 28, fun: 6, thrill: 6.5, sick: 3.5, price: 8, upkeep: 130, tip: 'A real thrill for brave guests.' },
   wheel: { cat: 'ride', name: 'Ferris Wheel', cost: 3800, w: 5, d: 2, h: 24, cap: 24, time: 42, fun: 5.6, thrill: 1.5, sick: 0, price: 7, upkeep: 110, tip: 'Calm, with the best view in the park.' },
   drop: { cat: 'ride', name: 'Drop Tower', cost: 4200, w: 2, d: 2, h: 29, cap: 12, time: 20, fun: 7, thrill: 8.5, sick: 2.5, price: 9, upkeep: 160, tip: 'Up slowly. Down very quickly.' },
-  coaster: { cat: 'ride', name: 'Roller Coaster', cost: 1200, w: 6, d: 2, h: 7.5, cap: 12, time: 0, fun: 5, thrill: 5, sick: 2, price: 8, upkeep: 120, tip: 'Place the station, then draw the track yourself.' },
+  coaster: { cat: 'ride', name: 'Roller Coaster', cost: 1200, w: 6, d: 2, h: 7.5, cap: 12, time: 0, fun: 5, thrill: 5, sick: 2, price: 8, upkeep: 50, tip: 'Place the station, then pick a ready-made coaster or draw your own track.' },
 
   burgers: { cat: 'shop', name: 'Burgers', cost: 500, w: 1, d: 1, h: 6, need: 'hunger', price: 8, stock: 2, upkeep: 25, tip: 'Fixes hungry guests.' },
   drinks: { cat: 'shop', name: 'Drinks', cost: 350, w: 1, d: 1, h: 6, need: 'thirst', price: 4, stock: 0.7, upkeep: 20, tip: 'Fixes thirsty guests. Then they need restrooms...' },
@@ -65,3 +65,10 @@ export const GOALS = [
   { id: 'r4', text: 'Reach 4 stars', pay: 2500, done: p => p.rating >= 80 },
   { id: 'g300', text: 'Have 300 guests in the park', pay: 3000, done: p => p.guests.length >= 300 },
 ];
+
+// Ready-made coaster shapes: [metres, turn, climb]. The way home is found by itself.
+export const SHAPES = {
+  little: { name: 'Little coaster', cost: 2300, tip: 'One friendly drop. Nearly everyone dares to ride it, and it costs the least.', steps: [[3, 0, 0], [18, 0, 0.8], [5, 0, 0], [30, 1, 0], [16, 0, -1], [10, 0, 0.7], [10, 0, -0.7]] },
+  middle: { name: 'Medium coaster', cost: 3400, tip: 'A proper drop and some hills. The best all-rounder.', steps: [[3, 0, 0], [26, 0, 0.9], [6, 0, 0], [30, 1, 0], [24, 0, -1], [14, 0, 0.8], [14, 0, -0.8], [12, 0, 0.6], [12, 0, -0.6]] },
+  big: { name: 'Big coaster', cost: 6600, tip: 'Huge drops. The most fun, but it costs the most and shy guests stay away.', steps: [[4, 0, 0], [38, 0, 1], [6, 0, 0], [30, 1, 0], [36, 0, -1], [22, 0, 0.9], [20, 0, -0.9], [16, 0, 0.7], [30, 0.9, 0], [16, 0, -0.7], [14, 0, 0.6], [12, 0, -0.6]] },
+};

@@ -40,6 +40,17 @@ const rich = s => { const p = new Park(s); p.cash = 1e6; return p; };
   }
   ok('any station can be finished', done / n >= 0.95, `${done}/${n} (${first} first press), slowest ${ms.toFixed(0)} ms ${JSON.stringify(why)}`);
 }
+{ // ready-made coasters
+  let n = 0, any = 0, all = 0, wrong = '', tidy = true, dear = 0; const R = rng(8), save = JSON.stringify(demoPark(5).save());
+  for (let i = 0; i < 40; i++) {
+    const p = i < 24 ? rich(i + 1) : Park.load(JSON.parse(save)); p.cash = 1e6; let b = null; for (let t = 0; t < 300 && !b; t++) { const r = p.build('coaster', R() * (GW - 6) | 0, R() * (GH - 3) | 0, R() * 4 | 0); if (r.ok) b = r.b; } if (!b) continue; n++;
+    const c0 = p.cash, h0 = p.hash.size, Q = ['little', 'middle', 'big'].map(k => p.plan(b, k)); if (p.cash !== c0 || b.F.length || b.L.length || p.hash.size !== h0) tidy = false; if (Q[0]) any++; if (Q.every(Boolean)) all++;
+    const q = Q[i % 3] || Q[0]; if (!q) continue; const w = p.buildPlan(b, q); if (w || !b.open || Math.abs(c0 - p.cash - q.cost) > 0.01 || Math.abs(b.stats.fun - q.stats.fun) > 0.01) wrong = w || 'not as promised'; if (i % 3 === 0 && q.cost > 5000) dear++;
+  }
+  ok('a little coaster fits most places', any / n > 0.8, `${any}/${n}, all sizes ${all}/${n}, dear ones ${dear}`); ok('looking at sizes changes nothing', tidy); ok('ready-made coasters are what the menu says', !wrong, wrong);
+  const p = rich(3), b = p.build('coaster', 14, 14, 0).b, q = p.plan(b, 'middle'); p.cash = q.cost - 1; ok('not enough money is refused', /need/.test(p.buildPlan(b, q)) && !b.open); p.time += 100; ok('an unused station sells for its full price', p.refund(b) === 1200, p.refund(b));
+  ok('scarier means fewer riders', p.dare(3) >= p.dare(6) && p.dare(6) > p.dare(9), [3, 5, 6, 7.6, 9].map(v => p.dare(v)).join(' '));
+}
 { // money and closing
   const p = rich(4), b = p.build('coaster', 14, 14, 0).b, go = (e, n, y) => { for (let i = 0; i < n; i++) p.draw(b, e, 0, y); }; let c = p.cash; go('F', 30, 1); while (p.undraw(b, 'F')); ok('taking back new track costs nothing', Math.abs(p.cash - c) < 1);
   c = p.cash; go('F', 40, 1); go('F', 30, -1); p.finish(b, true); const paid = c - p.cash; b.age = 20; b.born = -99; p.reopenTrack(b); while (p.undraw(b, 'F')); const back = p.cash - (c - paid), credit = b.credit; ok('old track gives back only part', back < paid * 0.3 && back > 0, `${back.toFixed(0)} of ${paid.toFixed(0)}, credit ${credit.toFixed(0)}`);

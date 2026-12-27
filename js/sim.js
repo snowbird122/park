@@ -1,5 +1,5 @@
 // The park itself: building, guests, money, weather, breakdowns, saving. No drawing code here.
-import { CELL, GW, GH, GATE, wx, wz, cellX, cellZ, DAY, ITEMS, LOAN_START, LOAN_MAX, LOAN_STEP, INTEREST, RENT, STAFF, RED_TIME, MAX_GUESTS, NAMES, COASTER_NAMES, PAINT, GOALS } from './data.js';
+import { CELL, GW, GH, GATE, wx, wz, cellX, cellZ, DAY, ITEMS, LOAN_START, LOAN_MAX, LOAN_STEP, INTEREST, RENT, STAFF, RED_TIME, MAX_GUESTS, NAMES, COASTER_NAMES, PAINT, GOALS, SHAPES } from './data.js';
 import { Track, connect, extend, loop, flip, speeds, LOW, STATION_LEN, LOOP_SPEED } from './track.js';
 
 export function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -7,6 +7,7 @@ const N = GW * GH, idx = (x, z) => z * GW + x, inside = (x, z) => x >= 0 && z >=
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), GATE_I = idx(...GATE), PATH = -1;
 const books = () => ({ gate: 0, rides: 0, shops: 0, goals: 0, build: 0, upkeep: 0, stock: 0, wages: 0, interest: 0 });
 export const money = v => (v < 0 ? '-$' : '$') + Math.abs(Math.round(v)).toLocaleString('en-US');
+const TRACK_COST = 0.4; // upkeep for each metre of coaster track, per day
 export const BOX = 1.3; // half width kept clear around track
 
 export const at = (p, cx, cz) => inside(cx, cz) ? p.grid[idx(cx, cz)] : 0;
@@ -68,7 +69,7 @@ export class Park {
   // Would it be next to a path?
   touches(type, cx, cz, rot) { const [w, d] = this.size(type, rot), p = (x, z) => inside(x, z) && this.grid[idx(x, z)] === PATH; for (let x = cx; x < cx + w; x++) if (p(x, cz - 1) || p(x, cz + d)) return true; for (let z = cz; z < cz + d; z++) if (p(cx - 1, z) || p(cx + w, z)) return true; return false; }
   take(b) { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) this.grid[idx(x, z)] = 0; this.things.delete(b.id); this.list.splice(this.list.indexOf(b), 1); this.fields.delete(b.id); this.thingV++; }
-  refund(b) { if (b.wild) return 0; const full = this.time - b.born < 25, v = b.spent || b.it.cost; return Math.round(full ? v : v * this.keeps(b)); }
+  refund(b) { if (b.wild) return 0; const full = this.time - b.born < 25 || b.type === 'coaster' && !b.open && !b.F.concat(b.B).some(q => q.old), /* a coaster that never opened gives everything back */ v = b.spent || b.it.cost; return Math.round(full ? v : v * this.keeps(b)); }
   keeps(b) { return 0.5 * (b.age ? Math.max(0.4, 1 - b.age / 40) : 1); } // how much of its price a used thing still has
   // Removes whatever is on a square. Returns the refund, or null if there was nothing to take.
   clear(cx, cz) {
@@ -169,6 +170,30 @@ export class Park {
     }
     return null;
   }
+  // Works out a ready-made coaster for this empty station without building it. Returns {F, L, cost, stats, length, upkeep}, or null if it does not fit.
+  plan(b, size) { const g = this.planner(b, size); for (;;) { const r = g.next(); if (r.done) return r.value; } }
+  *planner(b, size) { // the same in small steps, so a menu can spread the search over many frames
+    const skip = this.skipFor(b, 'F'), was = b.F; let best = null, more = 24; const enough = SHAPES[size].cost * 1.15;
+    // Tried in turn until one is clear and not much dearer than planned: a bend first, mirrored, a longer or shorter top, half the turn.
+    search: for (const detours of [false, true]) for (const [n, x] of [[0, 0], [8, 0.8], [15, 1], [30, 1], [8, -0.8], [15, -1]]) for (const longer of [0, 8, 16]) for (const half of [1, 0.5]) for (const side of [1, -1]) {
+      yield; if (best && --more < 0) break search;
+      let h = this.head(b, 'F'); const F = []; for (let i = 0; i < n; i++) F.push(h = extend(h, x * side, i < 12 ? 0.5 : 0));
+      SHAPES[size].steps.forEach(([m, x, y], k) => { for (let i = 0; i < (k === 3 ? m * half : m) + (k === 2 ? longer : 0); i++) F.push(h = extend(h, x * side, y)); });
+      if (this.clearFor(b, F.slice(0, 9), skip) || this.clearFor(b, F.slice(9)) || selfHit(F) || !turnRoom(h)) continue;
+      b.F = F; this.indexTracks(); const L = this.route(b, [[0, 0], [1, 0], [0, 1], [1, 1]], detours); b.F = was; this.indexTracks(); if (!L) continue;
+      const cost = this.costOf(F) + this.costOf(L); if (best && best.cost <= cost) continue;
+      const t = new Track(this.stationPts(b).concat(F, L), true); best = { F, L, cost, stats: t.score(), length: t.length, upkeep: b.it.upkeep + t.length * TRACK_COST }; if (cost <= enough) break search;
+    }
+    return best;
+  }
+  buildPlan(b, q) {
+    if (b.open || b.F.length || b.B.length) return 'There is track here already'; if (this.cash + b.credit < q.cost) return `You need ${money(q.cost)}`; const own = () => true, why = this.clearFor(b, q.F, own) || this.clearFor(b, q.L, own); if (why) return why;
+    this.charge(b, q.cost); b.F = q.F; b.L = q.L; this.felling(q.F); this.felling(q.L); this.openCoaster(b); this.indexTracks(); return '';
+  }
+  // How many guests in ten are brave enough for this much thrill.
+  dare(thrill) { const f = (lo, w) => clamp((lo + w + 1.5 - thrill) / w, 0, 1); return Math.round((f(1.5, 4) * 0.3 + f(2.5, 7.5) * 0.7) * 10); }
+  // About what it still costs to join the track up from here.
+  toFinish(b) { const a = this.head(b, 'F'), z = this.head(b, 'B'), up = Math.abs(a.y - z.y), L = Math.max(Math.hypot(a.x - z.x, a.z - z.z), up * 1.9) + 30; return 1.2 * L * (11 + (a.y + z.y) / 2 * 0.7); }
   // Finds a clear way to close the circuit, and opens the ride. Asks before taking a lot of track away.
   finish(b, sure) {
     if (b.F.length + b.B.length < 12) return 'Draw some more track first'; const { F, B } = b, k = F.length + '/' + B.length, all = [[0, 0], [1, 0], [0, 1], [1, 1]]; let L = null, back = [];
@@ -194,7 +219,7 @@ export class Park {
   fun(b) { return Math.min(10, (b.stats ? b.stats.fun : b.it.fun || 3) * this.quality(b)); }
   thrill(b) { return b.stats ? b.stats.thrill : b.it.thrill; }
   worth(b) { return b.it.cat === 'ride' ? 1.2 + this.fun(b) * 1.4 : b.it.price * 1.35 + 1; }
-  upkeep(b) { return (b.it.upkeep || 0) * (1 + Math.min(1, (b.age || 0) * 0.012)) + (b.track ? b.track.length * 0.22 : 0); }
+  upkeep(b) { return (b.it.upkeep || 0) * (1 + Math.min(1, (b.age || 0) * 0.012)) + (b.track ? b.track.length * TRACK_COST : 0); }
   dailyCost() { let c = RENT + this.loan * INTEREST + this.staff.reduce((s, m) => s + STAFF[m.job].wage, 0); for (const b of this.list) if (b.q) c += this.upkeep(b); return c; }
   renewCost(b) { return Math.round((b.type === 'coaster' ? b.spent : b.it.cost) * 0.3); }
   renew(b) { const c = this.renewCost(b); if (this.cash < c) return false; this.pay(-c, 'build'); b.age = 0; b.wear = 0; b.broken = false; b.fix = 0; return true; }
