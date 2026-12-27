@@ -1,0 +1,349 @@
+// The park itself: building, guests, money, weather, breakdowns, saving. No drawing code here.
+import { CELL, GW, GH, GATE, wx, wz, cellX, cellZ, DAY, ITEMS, LOAN_START, LOAN_MAX, LOAN_STEP, INTEREST, RENT, STAFF, RED_TIME, MAX_GUESTS, NAMES, COASTER_NAMES, PAINT, GOALS } from './data.js';
+import { Track, connect, extend, loop, flip, speeds, LOW, STATION_LEN, LOOP_SPEED } from './track.js';
+
+export function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const N = GW * GH, idx = (x, z) => z * GW + x, inside = (x, z) => x >= 0 && z >= 0 && x < GW && z < GH, D4 = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), GATE_I = idx(...GATE), PATH = -1;
+const books = () => ({ gate: 0, rides: 0, shops: 0, goals: 0, build: 0, upkeep: 0, stock: 0, wages: 0, interest: 0 });
+export const money = v => (v < 0 ? '-$' : '$') + Math.abs(Math.round(v)).toLocaleString('en-US');
+export const BOX = 1.3; // half width kept clear around track
+
+export const at = (p, cx, cz) => inside(cx, cz) ? p.grid[idx(cx, cz)] : 0;
+
+export class Park {
+  constructor(seed = 1, bare = false) {
+    this.R = rng(seed); this.seed = seed; this.grid = new Int32Array(N); this.things = new Map(); this.list = []; this.nextId = 1; this.guests = []; this.staff = []; this.litter = []; this.events = [];
+    this.cash = LOAN_START; this.loan = LOAN_START; this.day = 1; this.clock = 0; this.time = 0; this.entry = 8; this.rating = 50; this.happy = 65; this.red = 0; this.closed = false;
+    this.today = books(); this.past = []; this.goals = {}; this.flags = {}; this.weather = 'sun'; this.wt = 240; this.arrive = 0; this.tick = 0; this.snaps = []; this.fields = new Map();
+    this.pathV = 1; this.thingV = 1; this.trackV = 1; this.low = new Float32Array(N).fill(99); this.pretty = new Float32Array(N); this.bins = new Uint8Array(N); this.seats = new Uint8Array(N); this.mess = new Uint8Array(N); this.maxGuests = 0;
+    if (!bare) this.start();
+  }
+  start() {
+    const [gx, gz] = GATE; for (let z = gz; z > gz - 9; z--) this.grid[idx(gx, z)] = PATH;
+    for (let x = gx - 4; x <= gx + 4; x++) this.grid[idx(x, gz - 8)] = PATH;
+    for (let i = 0; i < 230; i++) { // wild trees, thicker towards the edges
+      const x = this.R() * GW | 0, z = this.R() * GH | 0, e = Math.max(Math.abs(x - gx) / gx, Math.abs(z - 16) / 16); if (this.R() > e * e || Math.abs(x - gx) < 3 && z > gz - 11 || this.grid[idx(x, z)]) continue;
+      this.put(this.R() < 0.55 ? 'tree' : 'pine', x, z, this.R() * 4 | 0).wild = true;
+    }
+    this.links();
+  }
+  say(text, kind = 'info', x, z) { this.events.push({ text, kind, x, z }); }
+  has(type) { return this.list.some(b => b.type === type && b.ent); }
+  pay(v, key, b) { this.cash += v; this.today[key] += v; if (b) { if (v > 0) b.today.in += v; else if (key !== 'build') b.today.out -= v; } }
+
+  // ---------- Building ----------
+  size(type, rot) { const t = ITEMS[type]; return rot & 1 ? [t.d, t.w] : [t.w, t.d]; }
+  // Can this go here? Returns {ok, msg, cost, cells}.
+  check(type, cx, cz, rot = 0) {
+    const it = ITEMS[type], [w, d] = this.size(type, rot), cells = []; let msg = '';
+    for (let z = cz; z < cz + d; z++) for (let x = cx; x < cx + w; x++) {
+      cells.push([x, z]); if (!inside(x, z)) { msg = msg || 'That is outside the park'; continue; }
+      const g = this.grid[idx(x, z)], b = g > 0 ? this.things.get(g) : null;
+      if (g === PATH) msg = msg || (type === 'path' ? 'There is already a path here' : 'There is a path in the way');
+      else if (b && !b.wild) msg = msg || `The ${b.name} is in the way`;
+      else if (this.low[idx(x, z)] < it.h + 1.2) msg = msg || 'Coaster track is in the way';
+    }
+    if (!msg && type !== 'path' && z0gate(cx, cz, w, d)) msg = 'Keep the gate clear';
+    if (!msg && type === 'coaster') { const s = this.station({ rot, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2) }); if (!turnRoom(s.out) || !turnRoom(flip(s.in))) msg = 'Leave room for the track to turn at both ends'; }
+    if (!msg && this.cash < it.cost) msg = `You need ${money(it.cost)}`;
+    return { ok: !msg, msg, cost: it.cost, cells };
+  }
+  put(type, cx, cz, rot) {
+    const it = ITEMS[type], [w, d] = this.size(type, rot), b = { id: this.nextId++, type, it, cx, cz, rot, w, d, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2), name: it.name, born: this.time };
+    if (it.cat === 'ride' || it.cat === 'shop') Object.assign(b, { price: it.price, age: 0, wear: 0, q: [], riders: [], state: 'load', t: 0, broken: false, fix: 0, open: type !== 'coaster', today: { in: 0, out: 0 }, yest: null, served: 0, s: 0, v: 0, players: 0, spent: it.cost, charm: 0 });
+    for (let z = cz; z < cz + d; z++) for (let x = cx; x < cx + w; x++) this.grid[idx(x, z)] = b.id;
+    this.things.set(b.id, b); this.list.push(b); this.thingV++; return b;
+  }
+  build(type, cx, cz, rot = 0) {
+    const c = this.check(type, cx, cz, rot); if (!c.ok) return c;
+    for (const [x, z] of c.cells) { const g = this.grid[idx(x, z)]; if (g > 0) this.take(this.things.get(g)); }
+    this.pay(-c.cost, 'build');
+    if (type === 'path') { this.grid[idx(cx, cz)] = PATH; this.pathV++; } else c.b = this.put(type, cx, cz, rot);
+    if (type === 'coaster') { const b = c.b; b.paint = this.R() * PAINT.length | 0; b.name = this.coasterName(); b.F = []; b.B = []; b.L = []; b.track = null; this.indexTracks(); }
+    this.links(); return c;
+  }
+  coasterName() { const r = a => a[this.R() * a.length | 0]; let n; do n = `${r(COASTER_NAMES[0])} ${r(COASTER_NAMES[1])}`; while (this.list.some(b => b.name === n)); return n; }
+  // Would it be next to a path?
+  touches(type, cx, cz, rot) { const [w, d] = this.size(type, rot), p = (x, z) => inside(x, z) && this.grid[idx(x, z)] === PATH; for (let x = cx; x < cx + w; x++) if (p(x, cz - 1) || p(x, cz + d)) return true; for (let z = cz; z < cz + d; z++) if (p(cx - 1, z) || p(cx + w, z)) return true; return false; }
+  take(b) { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) this.grid[idx(x, z)] = 0; this.things.delete(b.id); this.list.splice(this.list.indexOf(b), 1); this.fields.delete(b.id); this.thingV++; }
+  refund(b) { if (b.wild) return 0; const full = this.time - b.born < 25, v = b.spent || b.it.cost; return Math.round(full ? v : v * 0.5 * (b.age ? Math.max(0.4, 1 - b.age / 40) : 1)); }
+  // Removes whatever is on a square. Returns the refund, or null if there was nothing to take.
+  clear(cx, cz) {
+    if (!inside(cx, cz)) return null; const i = idx(cx, cz), g = this.grid[i]; if (!g) return null;
+    if (g === PATH) { if (cx === GATE[0] && cz > GATE[1] - 3) { this.say('The entrance path has to stay', 'no'); return null; } this.grid[i] = 0; this.pathV++; this.pay(5, 'build'); this.links(); return 5; }
+    return this.sell(this.things.get(g));
+  }
+  sell(b) {
+    const v = this.refund(b); if (b.q) for (const g of b.q.concat(b.riders)) this.release(g, b);
+    this.take(b); this.pay(v, 'build'); if (b.type === 'coaster') this.indexTracks(); this.links(); return v;
+  }
+  // Works out which path square each ride or stall is reached from, and how pretty each square is.
+  links() {
+    this.fields.clear();
+    for (const b of this.list) {
+      if (!b.q) continue; let best = null, bd = 1e9; const fx = b.x + Math.sin(b.rot * Math.PI / 2) * b.w * 2, fz = b.z + Math.cos(b.rot * Math.PI / 2) * b.d * 2, tryC = (x, z) => { if (!inside(x, z) || this.grid[idx(x, z)] !== PATH) return; const d = Math.hypot(wx(x) - fx, wz(z) - fz); if (d < bd - 0.01) { bd = d; best = [x, z]; } };
+      for (let x = b.cx; x < b.cx + b.w; x++) { tryC(x, b.cz + b.d); tryC(x, b.cz - 1); } for (let z = b.cz; z < b.cz + b.d; z++) { tryC(b.cx + b.w, z); tryC(b.cx - 1, z); }
+      const was = b.ent; b.ent = null; if (best) { const hx = b.w * 2 - 0.5, hz = b.d * 2 - 0.5, ex = clamp(wx(best[0]), b.x - hx, b.x + hx), ez = clamp(wz(best[1]), b.z - hz, b.z + hz); b.ent = { i: idx(...best), cx: best[0], cz: best[1], x: ex, z: ez, s: perim(b, ex, ez) }; if (this.field(b)[GATE_I] < 0) b.ent = null; }
+      if (was && !b.ent) { for (const g of b.q) this.release(g, b); b.q = []; }
+    }
+    this.pretty.fill(0); this.bins.fill(0); this.seats.fill(0);
+    for (const b of this.list) { const near = (r, f) => { for (let z = Math.max(0, b.cz - r); z < Math.min(GH, b.cz + b.d + r); z++) for (let x = Math.max(0, b.cx - r); x < Math.min(GW, b.cx + b.w + r); x++) f(idx(x, z)); }; if (b.it.pretty) near(2, i => { this.pretty[i] += b.it.pretty; }); if (b.type === 'bin') near(3, i => { this.bins[i] = 1; }); if (b.type === 'bench') near(1, i => { this.seats[i] = 1; }); }
+    for (const b of this.list) if (b.q) { let s = 0, n = 0; for (let z = b.cz - 1; z <= b.cz + b.d; z++) for (let x = b.cx - 1; x <= b.cx + b.w; x++) if (inside(x, z)) { s += this.pretty[idx(x, z)]; n++; } b.charm = clamp(s / n / 5, 0, 1); }
+  }
+  // Walking distance from every path square to a building (or the gate).
+  field(b) {
+    const key = b ? b.id : 0; let f = this.fields.get(key); if (f) return f; f = new Int16Array(N).fill(-1); const q = [b ? b.ent.i : GATE_I]; if (this.grid[q[0]] === PATH) f[q[0]] = 0;
+    for (let h = 0; h < q.length; h++) { const i = q[h], x = i % GW, z = i / GW | 0; for (const [dx, dz] of D4) { if (!inside(x + dx, z + dz)) continue; const j = i + dx + dz * GW; if (f[j] < 0 && this.grid[j] === PATH) { f[j] = f[i] + 1; q.push(j); } } }
+    this.fields.set(key, f); return f;
+  }
+
+  // ---------- Coaster track ----------
+  station(b) { // start and end of the station, looking the way the train goes
+    const th = b.rot * Math.PI / 2, c = Math.cos(th), s = Math.sin(th), at = (lx, lz) => ({ x: b.x + lx * c + lz * s, z: b.z - lx * s + lz * c }), w = th + Math.PI / 2;
+    return { in: { ...at(-12, -1.4), y: LOW, w, p: 0, k: 0 }, out: { ...at(12, -1.4), y: LOW, w, p: 0, k: 0 } };
+  }
+  stationPts(b) { const { in: a, out: z } = this.station(b), r = []; for (let i = 0; i < STATION_LEN; i++) { const t = i / STATION_LEN; r.push({ ...a, x: a.x + (z.x - a.x) * t, z: a.z + (z.z - a.z) * t }); } return r; }
+  head(b, end) { const l = b[end]; return l.length ? l[l.length - 1] : end === 'F' ? this.station(b).out : flip(this.station(b).in); }
+  metre(q) { return 11 + q.y * 0.7; }
+  costOf(pts) { let c = 0, w = 0; for (const q of pts) { c += this.metre(q); if (q.loop && !w) c += 400; w = q.loop; } return c; }
+  indexTracks() { // where track is, for collisions and for building underneath
+    this.low.fill(99); const H = this.hash = new Map();
+    for (const b of this.list) if (b.type === 'coaster') { const add = (l, tag) => l.forEach((q, i) => { const k = (q.x >> 2) * 1000 + (q.z >> 2); let c = H.get(k); if (!c) H.set(k, c = []); c.push([q, b.id, tag, i]); for (const ox of [-BOX, BOX]) for (const oz of [-BOX, BOX]) { const x = cellX(q.x + ox), z = cellZ(q.z + oz); if (inside(x, z)) this.low[idx(x, z)] = Math.min(this.low[idx(x, z)], q.y); } }); add(this.stationPts(b), 'S'); add(b.F, 'F'); add(b.L, 'L'); add(b.B, 'B'); }
+    this.trackV++;
+  }
+  // Is this new track clear? skip(tag, index) ignores the bit it grows out of.
+  clearFor(b, pts, skip) {
+    const X = (GW / 2) * CELL - 1.5, Z = (GH / 2) * CELL - 1.5;
+    for (const q of pts) {
+      if (Math.abs(q.x) > X || Math.abs(q.z) > Z) return 'That is the edge of the park. Turn!';
+      if (q.y < LOW - 0.3) return 'Too low';
+      for (const ox of [-BOX, BOX]) for (const oz of [-BOX, BOX]) { const x = cellX(q.x + ox), z = cellZ(q.z + oz); if (!inside(x, z)) continue; const g = this.grid[idx(x, z)]; if (!g || g === b.id) continue; const t = g > 0 ? this.things.get(g) : null; if (t && t.wild) continue; const h = t ? t.it.h : ITEMS.path.h; if (q.y < h + 1.2) return t ? `Too close to the ${t.name}` : 'Too low over the path. Go higher'; }
+      const kx = q.x >> 2, kz = q.z >> 2;
+      for (let i = kx - 1; i <= kx + 1; i++) for (let j = kz - 1; j <= kz + 1; j++) for (const [o, id, tag, n] of this.hash.get(i * 1000 + j) || []) if (Math.abs(o.y - q.y) < 3.5 && Math.hypot(o.x - q.x, o.z - q.z) < 2.6 && !(id === b.id && skip && skip(tag, n))) return 'Too close to other track';
+    }
+    return '';
+  }
+  skipFor(b, end) { const n = b[end].length; return (tag, i) => (tag === end && i > n - 9) || (n < 9 && tag === 'S' && (end === 'F' ? i > 14 : i < 10)); }
+  felling(pts) { for (const q of pts) if (q.y < 8) for (const ox of [-BOX, BOX]) for (const oz of [-BOX, BOX]) { const x = cellX(q.x + ox), z = cellZ(q.z + oz), t = inside(x, z) && this.things.get(this.grid[idx(x, z)]); if (t && t.wild) this.take(t); } }
+  // Speed the train would have at the growing front end.
+  headSpeed(b) { const p = this.stationPts(b).concat(b.F, [this.head(b, 'F')]); return speeds(p).v[p.length - 1]; }
+  // Lays one metre. Returns '' or why not.
+  draw(b, end, sx, sy) {
+    const h = this.head(b, end); let q = extend(h, sx, sy);
+    if (!turnRoom(q)) { const l = extend(h, -1, sy), r = extend(h, 1, sy); q = sx <= 0 ? (turnRoom(l) ? l : r) : (turnRoom(r) ? r : l); } // steer away from the park edge by itself
+    return this.lay(b, end, [q]);
+  }
+  drawLoop(b) {
+    const h = this.head(b, 'F'); if (Math.abs(h.p) > 0.25) return 'Level out first, then loop';
+    if (this.headSpeed(b) < LOOP_SPEED) return 'Not fast enough for a loop. Make a bigger drop first'; return this.lay(b, 'F', loop({ ...h, p: 0 }));
+  }
+  lay(b, end, pts) {
+    const why = this.clearFor(b, pts, this.skipFor(b, end)); if (why) return why;
+    const c = this.costOf(pts); if (this.cash < c) return 'You have run out of money';
+    this.pay(-c, 'build'); b.spent += c; b[end].push(...pts); this.felling(pts); this.indexTracks(); return '';
+  }
+  undraw(b, end) { const l = b[end]; if (!l.length) return false; let pts = [l.pop()]; if (pts[0].loop) while (l.length && l[l.length - 1].loop) pts.push(l.pop()); const c = this.costOf(pts); this.pay(c, 'build'); b.spent -= c; this.indexTracks(); return true; }
+  // Finds a clear way to close the circuit, and opens the ride.
+  finish(b) {
+    if (b.F.length + b.B.length < 12) return 'Draw some more track first'; const F = b.F, B = b.B; let L = null, back = '';
+    // Try from where the track ends now. If that is boxed in, take a little off and try again.
+    search: for (const detours of [false, true]) for (const cut of [0, 8, 16, 28, 42, 60]) for (const end of ['F', 'B']) {
+      if (end === 'B' ? !cut || B.length < cut : F.length < cut) continue; let l = b[end], n = l.length - cut; while (n > 0 && cut && l[n].loop && l[n - 1].loop) n--;
+      b[end] = l.slice(0, n); if (cut < 28 || !detours) { if (cut) this.indexTracks(); const s1 = this.skipFor(b, 'F'), s2 = this.skipFor(b, 'B'); L = connect(this.head(b, 'F'), flip(this.head(b, 'B')), p => !this.clearFor(b, p, (t, i) => s1(t, i) || s2(t, i)) && !selfHit(p), rng(b.id * 77 + F.length), detours); }
+      if (L) { if (cut) back = l.slice(n); break search; } b[end] = l; if (cut) this.indexTracks();
+    }
+    if (!L) return 'No clear way back from here. Steer towards the station and try again';
+    if (back) { const v = this.costOf(back); this.pay(v, 'build'); b.spent -= v; }
+    const c = this.costOf(L); if (this.cash < c) return `You need ${money(c)} to finish the track`;
+    this.pay(-c, 'build'); b.spent += c; b.L = L; this.felling(L); this.indexTracks(); this.openCoaster(b); return '';
+  }
+  openCoaster(b) {
+    const pts = this.stationPts(b).concat(b.F, b.L, b.B.slice().reverse().map(flip)); b.track = new Track(pts, true); b.stats = b.track.score(); b.open = true; b.state = 'load'; b.t = 0; b.s = 20;
+    b.price = clamp(Math.round(b.stats.fun * 1.3), 3, 16); this.links();
+  }
+  reopenTrack(b) { for (const g of b.q.concat(b.riders)) this.release(g, b); b.q = []; b.riders = []; const c = this.costOf(b.L); this.pay(c, 'build'); b.spent -= c; b.L = []; b.open = false; b.track = null; b.stats = null; this.indexTracks(); this.links(); }
+
+  // ---------- What a ride is like right now ----------
+  quality(b) { return clamp(1.04 - b.age * 0.012, 0.55, 1) * (1 + b.charm * 0.22); }
+  fun(b) { return Math.min(10, (b.stats ? b.stats.fun : b.it.fun || 3) * this.quality(b)); }
+  thrill(b) { return b.stats ? b.stats.thrill : b.it.thrill; }
+  worth(b) { return b.it.cat === 'ride' ? 1.2 + this.fun(b) * 1.4 : b.it.price * 1.35 + 1; }
+  upkeep(b) { return (b.it.upkeep || 0) * (1 + Math.min(1, (b.age || 0) * 0.012)) + (b.track ? b.track.length * 0.22 : 0); }
+  dailyCost() { let c = RENT + this.loan * INTEREST + this.staff.reduce((s, m) => s + STAFF[m.job].wage, 0); for (const b of this.list) if (b.q) c += this.upkeep(b); return c; }
+  renewCost(b) { return Math.round((b.type === 'coaster' ? b.spent : b.it.cost) * 0.3); }
+  renew(b) { const c = this.renewCost(b); if (this.cash < c) return false; this.pay(-c, 'build'); b.age = 0; b.wear = 0; b.broken = false; b.fix = 0; return true; }
+  borrow() { if (this.loan >= LOAN_MAX) return false; this.loan += LOAN_STEP; this.cash += LOAN_STEP; return true; }
+  repay() { const v = Math.min(LOAN_STEP, this.loan); if (v <= 0 || this.cash < v) return false; this.loan -= v; this.cash -= v; return true; }
+  hire(job) { if (this.staff.filter(s => s.job === job).length >= 6) return false; this.staff.push({ job, x: 0, z: wz(GATE[1]) - 6, yaw: Math.PI, t: 0, work: 0, target: null, walk: 0 }); return true; }
+  fire(job) { const i = this.staff.findIndex(s => s.job === job); if (i < 0) return false; this.staff.splice(i, 1); return true; }
+  repair(b, dt) { if (!b.broken) return true; b.fix += dt; if (b.fix < 1) return false; b.broken = false; b.fix = 0; b.wear *= 0.5; b.state = 'load'; b.t = 0; this.say(`The ${b.name} is working again`, 'good', b.x, b.z); return true; }
+
+  // ---------- Guests ----------
+  spawn(at) {
+    const R = this.R, kid = R() < 0.3, g = { name: NAMES[R() * NAMES.length | 0], kid, size: kid ? 0.74 : 0.95 + R() * 0.14, look: R() * 1e6 | 0, cash: 50 + R() * 110, happy: 58 + R() * 14, hunger: R() * 45, thirst: R() * 45, loo: R() * 25, energy: 75 + R() * 25, sick: 0, brave: kid ? 1.5 + R() * 4 : 2.5 + R() * 7.5, sp: 1.9 + R() * 0.9, off: (R() - 0.5) * 2.5, state: 'walk', from: GATE_I + GW, to: GATE_I, t: 0, dest: 0, x: 0, z: wz(GATE[1]) + 5, yaw: Math.PI, ph: R() * 6, thought: '', icon: 0, show: 0, wander: 0, rode: {}, trash: 0, gift: 0, spent: 0, stay: 0, v: 1 };
+    if (at !== undefined) { g.from = g.to = at; g.x = wx(at % GW); g.z = wz(at / GW | 0); g.t = 1; }
+    this.guests.push(g); return g;
+  }
+  think(g, text, icon, always) { g.thought = text; g.icon = icon; g.show = always || this.R() < 0.6 ? 4 : 0; }
+  mood(g, v) { g.happy = clamp(g.happy + v, 0, 100); }
+  spend(g, b, v, key) { g.cash -= v; g.spent += v; this.pay(v, key, b); if (v > 0) this.events.push({ kind: 'cash', x: g.x, z: g.z, v }); }
+  release(g, b) { // back onto the path outside
+    if (g.state === 'gone') return; const e = b.ent; g.state = 'walk'; g.dest = 0; g.wander = 2; g.v = 1;
+    if (e) { g.from = g.to = e.i; g.x = e.x; g.z = e.z; } else { const i = this.nearPath(g.x, g.z); g.from = g.to = i; } g.t = 1; g.fx = g.x; g.fz = g.z;
+  }
+  nearPath(x, z) { let b = GATE_I, bd = 1e9; const f = this.field(null); for (let i = 0; i < N; i++) if (f[i] >= 0) { const d = (wx(i % GW) - x) ** 2 + (wz(i / GW | 0) - z) ** 2; if (d < bd) { bd = d; b = i; } } return b; }
+  leave(g) { g.dest = -1; g.leaving = true; }
+  choose(g) {
+    if (g.leaving) return; const at = g.to, R = this.R;
+    if (g.happy < 14) { this.think(g, 'I want to go home', 'sad', true); this.flags.unhappy = (this.flags.unhappy || 0) + 1; return this.leave(g); }
+    if (g.energy < 8 || g.cash < 4) { this.think(g, g.happy > 65 ? 'What a great day out!' : 'Time to go home', g.happy > 65 ? 'heart' : 'home', true); return this.leave(g); }
+    const near = need => { let best = null, bs = 1e9; for (const b of this.list) if (b.it.need === need && b.ent && b.q.length < 8) { const d = this.field(b)[at]; if (d < 0) continue; const s = d + b.q.length * 2 + Math.max(0, b.price - b.it.price) * 4; if (b.price <= Math.min(g.cash, this.worth(b)) && s < bs) { bs = s; best = b; } } return best; };
+    for (const [need, lim, text, icon] of [['loo', 62, 'I really need the toilet!', 'loo'], ['thirst', 60, "I'm thirsty", 'drink'], ['hunger', 60, "I'm hungry", 'food']]) if (g[need] > lim) { const b = near(need); if (b) { g.dest = b.id; return; } if (R() < 0.5) this.think(g, text, icon); this.mood(g, -2.2); }
+    if (g.sick > 60) { this.think(g, 'I feel a bit sick', 'sick'); g.wander = 5; g.dest = 0; return; }
+    if (!g.gift && g.happy > 72 && R() < 0.16) { const b = near('gift'); if (b) { g.dest = b.id; return; } }
+    if (g.happy < 90 && R() < 0.12) { const b = near('treat'); if (b) { g.dest = b.id; return; } }
+    let best = null, bs = 0, dear = null, scary = null, full = null;
+    for (const b of this.list) {
+      if (b.it.cat !== 'ride' || !b.open || !b.ent || b.broken) continue; const d = this.field(b)[at]; if (d < 0) continue;
+      const th = this.thrill(b), fun = this.fun(b);
+      if (th > g.brave + 1.5) { scary = b; continue; } if (b.price > this.worth(b) * (0.8 + R() * 0.4) || b.price > g.cash) { dear = b; continue; }
+      if (b.q.length >= this.qMax(b)) { full = b; continue; }
+      const s = fun - Math.max(0, g.brave - th - 4) * 0.35 - (g.rode[b.id] || 0) * 1.5 - d * 0.07 - b.q.length / b.it.cap * 1.3 - b.price * 0.12 + R() * 3; if (s > bs) { bs = s; best = b; }
+    }
+    if (best) { g.dest = best.id; return; }
+    g.wander = 4 + (R() * 4 | 0); g.dest = 0; this.mood(g, -2.5);
+    if (R() < 0.6) { if (dear) this.think(g, `The ${dear.name} costs too much`, 'money'); else if (full) this.think(g, `The queue for the ${full.name} is too long`, 'wait'); else if (scary) this.think(g, `The ${scary.name} looks too scary`, 'scared'); else this.think(g, 'I want more things to do', 'bored'); }
+  }
+  qMax(b) { return b.it.cat === 'ride' ? Math.min(Math.round(b.it.cap * 1.8), Math.floor((b.w + b.d) * 8 / 0.95) - 2) : 8; }
+  queueSpot(b, i) { return spot(b, b.ent.s + 0.6 + i * 0.95); }
+  walk(g, dt) {
+    const ax = g.fx !== undefined ? g.fx : wx(g.from % GW), az = g.fx !== undefined ? g.fz : wz(g.from / GW | 0), bx = wx(g.to % GW), bz = wz(g.to / GW | 0), dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 0.01;
+    g.t += g.sp * dt * (g.energy < 25 ? 0.75 : 1) / len; const t = Math.min(1, g.t), k = Math.min(1, dt * 4), ox = -dz / len * g.off, oz = dx / len * g.off;
+    if (len > 0.1) { g.x += (ax + dx * t + ox - g.x) * k; g.z += (az + dz * t + oz - g.z) * k; let a = Math.atan2(dx, dz) - g.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); g.yaw += a * k; }
+    if (g.t < 1) return; g.t = 0; g.fx = undefined; const i = g.to, x = i % GW, z = i / GW | 0;
+    if (this.grid[i] !== PATH) { g.fx = g.x; g.fz = g.z; g.to = this.nearPath(g.x, g.z); g.dest = g.leaving ? -1 : 0; return; }
+    // What this square is like
+    this.mood(g, Math.min(0.5, this.pretty[i] * 0.09) - Math.min(3, this.mess[i]) * 0.9); if (this.mess[i] > 1 && this.R() < 0.12) this.think(g, 'This path is filthy', 'litter');
+    if (this.seats[i] && g.energy < 55 && this.R() < 0.5) g.energy += 9;
+    if (g.trash > 0 && --g.trash === 0 && !(this.bins[i] && this.R() < 0.92)) { if (this.litter.length < 220) { this.litter.push({ x: g.x, z: g.z, i, r: this.R() * 6 }); this.mess[i]++; } }
+    if (!g.dest) { if (g.wander > 0) g.wander--; else this.choose(g); }
+    let f = null; if (g.dest === -1) { if (i === GATE_I) { g.state = 'gone'; this.flags.left = (this.flags.left || 0) + 1; return; } f = this.field(null); }
+    else if (g.dest) { const b = this.things.get(g.dest); if (!b || !b.ent || b.broken || !b.open) { g.dest = 0; } else { if (i === b.ent.i) return this.join(g, b); f = this.field(b); if (f[i] < 0) { f = null; g.dest = 0; } } }
+    const opts = []; for (const [ddx, ddz] of D4) { if (!inside(x + ddx, z + ddz)) continue; const j = i + ddx + ddz * GW; if (this.grid[j] !== PATH) continue; if (f ? f[j] === f[i] - 1 : j !== g.from) opts.push(j); }
+    g.from = i; if (opts.length) g.to = opts[this.R() * opts.length | 0]; else { const back = D4.map(([a, c]) => inside(x + a, z + c) ? i + a + c * GW : -1).filter(j => j >= 0 && this.grid[j] === PATH); g.to = back.length ? back[0] : i; }
+  }
+  join(g, b) { if (b.q.length >= this.qMax(b)) { g.dest = 0; this.mood(g, -2); this.think(g, 'That queue is too long', 'wait'); g.wander = 2; g.from = g.to; g.t = 0.5; return; } g.state = 'queue'; g.wait = 0; b.q.push(g); }
+  serve(g, b) {
+    if (g.cash < b.price) { this.release(g, b); return; } this.spend(g, b, b.price, 'shops'); if (b.it.stock) this.pay(-b.it.stock, 'stock', b); b.served++;
+    const n = b.it.need, good = b.price <= b.it.price;
+    if (n === 'hunger') { g.hunger = 0; g.thirst += 12; g.trash = 4 + (this.R() * 6 | 0); this.mood(g, 5); this.think(g, 'Yum! That burger was great', 'food'); }
+    if (n === 'thirst') { g.thirst = 0; g.loo += 22; g.trash = 4 + (this.R() * 6 | 0); this.mood(g, 4); }
+    if (n === 'treat') { g.hunger -= 15; g.trash = 5; this.mood(g, 9); this.think(g, 'I love ice cream', 'heart'); }
+    if (n === 'loo') { g.loo = 0; this.mood(g, b.price ? 1 : 5); }
+    if (n === 'gift') { g.gift = 1 + (this.R() * 5 | 0); this.mood(g, 10); this.think(g, 'Look at my balloon!', 'heart'); }
+    if (!good) this.mood(g, -2); this.release(g, b);
+  }
+  afterRide(g, b) {
+    const th = this.thrill(b), fun = this.fun(b), n = g.rode[b.id] = (g.rode[b.id] || 0) + 1; g.energy -= 5; g.sick += (b.stats ? b.stats.sick : b.it.sick) * (g.brave < 5 ? 5 : 2.5);
+    if (th > g.brave + 0.5) { this.mood(g, -5); this.think(g, `The ${b.name} was too scary!`, 'scared'); }
+    else { this.mood(g, fun * (n > 1 ? 0.8 : 1.35)); if (b.price < this.worth(b) * 0.55) { this.mood(g, 2); this.think(g, `The ${b.name} is great value`, 'heart'); } else this.think(g, fun > 5.5 ? `I loved the ${b.name}!` : `The ${b.name} was fun`, 'heart'); }
+    b.served++; this.release(g, b);
+  }
+
+  // ---------- Every step ----------
+  update(dt) {
+    if (this.closed) return; this.time += dt; this.clock += dt; this.tick += dt;
+    for (const g of this.guests) {
+      g.stay += dt; g.hunger += dt * 0.28; g.thirst += dt * 0.36; g.loo += dt * 0.17; g.energy -= dt * (this.weather === 'rain' ? 0.32 : 0.24); g.sick = Math.max(0, g.sick - dt * 1.1); if (g.show > 0) g.show -= dt;
+      this.mood(g, -dt * (0.075 + (g.hunger > 85 ? 0.12 : 0) + (g.thirst > 85 ? 0.12 : 0) + (g.loo > 85 ? 0.16 : 0) + (this.weather === 'rain' ? 0.06 : 0)));
+      if (g.state === 'walk') this.walk(g, dt);
+    }
+    for (const b of this.list) if (b.q) this.run(b, dt);
+    if (this.guests.some(g => g.state === 'gone')) this.guests = this.guests.filter(g => g.state !== 'gone');
+    for (const s of this.staff) this.work(s, dt);
+    if (this.tick >= 1) { this.tick -= 1; this.second(); }
+    if (this.clock >= DAY) { this.clock -= DAY; this.newDay(); }
+  }
+  run(b, dt) {
+    if (b.ent) for (let i = 0; i < b.q.length; i++) { const g = b.q[i], p = this.queueSpot(b, i), dx = p.x - g.x, dz = p.z - g.z, d = Math.hypot(dx, dz), m = Math.min(d, 2.6 * dt); g.wait += dt; g.v = d > 0.12 ? 1 : 0; if (d > 0.05) { g.x += dx / d * m; g.z += dz / d * m; } const a = Math.atan2(d > 0.2 ? dx : b.x - g.x, d > 0.2 ? dz : b.z - g.z) - g.yaw; g.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 6); if (g.wait > 75) { b.q.splice(i--, 1); this.mood(g, -6); this.think(g, 'I waited far too long', 'wait'); this.release(g, b); } }
+    if (b.it.cat === 'shop') { b.t -= dt; if (b.t <= 0 && b.q.length && b.ent) { const g = b.q[0], p = this.queueSpot(b, 0); if (Math.hypot(p.x - g.x, p.z - g.z) < 0.6) { b.q.shift(); this.serve(g, b); b.t = b.type === 'toilets' ? 1.4 : 2; } } return; }
+    if (!b.open) return; b.age += dt / 60;
+    if (b.broken) return; b.t += dt;
+    if (b.state === 'load') {
+      b.v = 0; while (b.q.length && b.riders.length < b.it.cap && b.ent) { const g = b.q[0]; if (g.cash < b.price) { b.q.shift(); this.release(g, b); continue; } const p = this.queueSpot(b, 0); if (Math.hypot(p.x - g.x, p.z - g.z) > 1.6 && b.riders.length) break; if (Math.hypot(p.x - g.x, p.z - g.z) > 3) break; b.q.shift(); g.state = 'ride'; g.v = 0; this.spend(g, b, b.price, 'rides'); b.riders.push(g); }
+      const full = b.riders.length >= b.it.cap; if (b.hold > 0) b.hold -= dt; else if ((b.riders.length || b.players) && b.t > (full ? 3 : b.players ? 4 : 8)) { b.state = 'run'; b.t = 0; b.lap = 0; b.laps = (b.laps || 0) + 1; }
+    } else if (b.track) {
+      const v = b.track.speed(b.s); b.v += clamp(v - b.v, -30 * dt, 14 * dt); if (b.s < 24 && b.lap < 40) b.v = Math.min(b.v, 2.5 + b.lap * 0.9); const ds = Math.max(b.v, 1.5) * dt; b.s += ds; b.lap += ds; if (b.s >= b.track.length) b.s -= b.track.length;
+      if (b.lap > b.track.length - 1 && b.s > 19 && b.s < 60) { b.s = 20; this.unload(b); }
+    } else if (b.t >= b.it.time) this.unload(b);
+  }
+  unload(b) {
+    const r = b.riders; b.riders = []; b.state = 'load'; b.t = 0; b.v = 0; for (const g of r) this.afterRide(g, b); b.wear += 0.0035;
+    if (this.R() < 0.004 + b.wear * 0.35 + b.age * 0.0007) { b.broken = true; b.fix = 0; this.say(`The ${b.name} has broken down`, 'bad', b.x, b.z); for (const g of b.q) { this.mood(g, -4); this.release(g, b); } b.q = []; }
+  }
+  work(s, dt) {
+    s.t -= dt; const go = (x, z, near) => { const dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz); if (d <= near) return true; const m = Math.min(d, 3.6 * dt); s.x += dx / d * m; s.z += dz / d * m; s.walk += m; s.yaw = Math.atan2(dx, dz); return false; };
+    if (s.job === 'cleaner') {
+      if (!s.target || !this.litter.includes(s.target)) { s.target = null; let bd = 1e9; if (s.t <= 0) { s.t = 0.5; for (const l of this.litter) { if (this.staff.some(o => o !== s && o.target === l)) continue; const d = Math.hypot(l.x - s.x, l.z - s.z); if (d < bd) { bd = d; s.target = l; } } } }
+      if (s.target && go(s.target.x, s.target.z, 0.6)) { this.sweep(s.target); s.target = null; }
+    } else {
+      if (!s.target || !this.things.has(s.target.id) || !s.target.broken) s.target = this.list.find(b => b.broken && !this.staff.some(o => o !== s && o.target === b)) || null;
+      if (s.target) { const b = s.target, x = clamp(s.x, b.x - b.w * 2, b.x + b.w * 2), z = clamp(s.z, b.z - b.d * 2, b.z + b.d * 2); if (go(x, z, 0.8)) { s.work += dt; this.repair(b, dt / 10); } }
+    }
+    if (!s.target) { if (!s.home || s.t <= -6) { const i = this.nearPath(s.x + (this.R() - 0.5) * 40, s.z + (this.R() - 0.5) * 40); s.home = [wx(i % GW), wz(i / GW | 0)]; s.t = 0; } go(s.home[0], s.home[1], 0.5); }
+  }
+  sweep(l) { const i = this.litter.indexOf(l); if (i < 0) return; this.litter.splice(i, 1); this.mess[l.i] = Math.max(0, this.mess[l.i] - 1); }
+  appeal() { const n = {}; let a = 0; for (const b of this.list) if (b.it.cat === 'ride' && b.ent && b.open) { n[b.type] = (n[b.type] || 0) + 1; a += this.fun(b) / (b.type === 'coaster' ? 1 : n[b.type]) * (b.broken ? 0.4 : 1); } return a; }
+  wanted() { // how many guests the park pulls in
+    const a = this.appeal(); if (!a) return 5; const fair = 4 + a * 0.32, p = clamp(1.35 - 0.5 * this.entry / fair, 0.08, 1.2);
+    return Math.min(MAX_GUESTS, (6 + a * 5.4) * p * (0.45 + this.rating / 100 * 1.05) * (this.weather === 'rain' ? 0.45 : 1));
+  }
+  second() {
+    const G = this.guests, day = 1 / DAY;
+    for (const b of this.list) if (b.q) this.pay(-this.upkeep(b) * day, 'upkeep', b);
+    this.pay(-RENT * day, 'upkeep'); for (const s of this.staff) this.pay(-STAFF[s.job].wage * day, 'wages'); this.pay(-this.loan * INTEREST * day, 'interest');
+    const w = this.wanted(); if (G.length < w) this.arrive += clamp((w - G.length) / 22, 0.12, 2.2); while (this.arrive >= 1) { this.arrive--; if (G.length < MAX_GUESTS) { const g = this.spawn(); g.cash += this.entry; this.spend(g, null, this.entry, 'gate'); } }
+    this.maxGuests = Math.max(this.maxGuests, G.length);
+    this.happy = G.length ? G.reduce((s, g) => s + g.happy, 0) / G.length : this.happy; const types = new Set(); let pretty = 0, paths = 0; for (const b of this.list) if (b.q && b.ent && b.open) types.add(b.type); for (let i = 0; i < N; i++) if (this.grid[i] === PATH) { paths++; pretty += Math.min(3, this.pretty[i]); }
+    const target = clamp(this.happy * 0.44 + Math.min(1, types.size / 13) * 22 + clamp(pretty / paths / 2.2, 0, 1) * 13 + clamp(1 - this.litter.length / (12 + G.length * 0.25), 0, 1) * 8 + Math.min(1, this.appeal() / 65) * 13, 0, 100); this.rating += (target - this.rating) * 0.03;
+    if (--this.wt <= 0) { this.weather = this.weather === 'sun' && this.R() < 0.75 ? 'rain' : 'sun'; this.wt = this.weather === 'rain' ? 45 + this.R() * 35 : 220 + this.R() * 220; this.say(this.weather === 'rain' ? 'It is starting to rain. Fewer guests will come' : 'The sun is out again', 'info'); }
+    for (const q of GOALS) if (!this.goals[q.id]) { if (q.done(this)) { this.goals[q.id] = true; this.pay(q.pay, 'goals'); this.say(`${q.text}: done! You get ${money(q.pay)}`, 'goal'); } else break; }
+    if (this.cash < 0) { if (!this.red) { this.red = RED_TIME; this.say('You are out of cash! The bank will wait 2 minutes', 'red'); } else if (--this.red <= 0) { this.closed = true; this.say('The bank has closed the park', 'closed'); } }
+    else if (this.red) { this.red = 0; this.say('Phew! You are out of trouble', 'good'); }
+  }
+  newDay() {
+    this.day++; this.past.push(this.today); if (this.past.length > 12) this.past.shift(); this.today = books();
+    for (const b of this.list) if (b.q) { b.yest = b.today; b.today = { in: 0, out: 0 }; }
+    if (!this.red && this.cash > 0) { this.snaps.push({ day: this.day, cash: Math.round(this.cash), data: JSON.stringify(this.save(true)) }); if (this.snaps.length > 8) this.snaps.shift(); }
+    this.events.push({ kind: 'day' });
+  }
+  // The best moment to go back to after failing: healthy, and a few days before the end.
+  rescue() { const ok = this.snaps.filter(s => s.day <= this.day - 3); return ok.filter(s => s.cash >= 1500).pop() || ok.sort((a, b) => b.cash - a.cash)[0] || this.snaps[0] || null; }
+
+  // ---------- Saving ----------
+  save(small) {
+    const pk = l => l.map(q => [Math.round(q.x * 100), Math.round(q.y * 100), Math.round(q.z * 100), Math.round(q.w * 1000), Math.round(q.p * 1000), q.loop ? 1 : 0]).flat(), r2 = v => Math.round(v * 1000) / 1000;
+    const o = { ver: 1, seed: this.seed, cash: r2(this.cash), loan: this.loan, day: this.day, clock: r2(this.clock), time: r2(this.time), entry: this.entry, rating: r2(this.rating), happy: r2(this.happy), goals: this.goals, flags: this.flags, weather: this.weather, wt: this.wt, red: this.red, staff: this.staff.map(s => s.job), guests: this.guests.length, max: this.maxGuests, today: this.today, past: this.past, paths: [], things: [], litter: this.litter.map(l => [r2(l.x), r2(l.z), l.i]) };
+    for (let i = 0; i < N; i++) if (this.grid[i] === PATH) o.paths.push(i);
+    for (const b of this.list) { const t = [b.type, b.cx, b.cz, b.rot, b.wild ? 1 : 0]; if (b.q) { const e = { p: b.price, a: r2(b.age), w: r2(b.wear), s: Math.round(b.spent), n: b.name, b: b.broken ? 1 : 0, t: b.today, y: b.yest, v: b.served }; if (b.type === 'coaster') Object.assign(e, { c: b.paint, o: b.open ? 1 : 0, F: pk(b.F), B: pk(b.B), L: pk(b.L) }); t.push(e); } o.things.push(t); }
+    if (!small) o.snaps = this.snaps; return o;
+  }
+  static load(o) {
+    if (!o || o.ver !== 1) throw new Error('unknown save'); const p = new Park((o.seed + o.day * 7919) >>> 0, true), un = a => { const r = []; for (let i = 0; i < a.length; i += 6) r.push({ x: a[i] / 100, y: a[i + 1] / 100, z: a[i + 2] / 100, w: a[i + 3] / 1000, p: a[i + 4] / 1000, k: 0, ...(a[i + 5] ? { loop: true } : {}) }); return r; };
+    Object.assign(p, { seed: o.seed, cash: o.cash, loan: o.loan, day: o.day, clock: o.clock, time: o.time, entry: o.entry, rating: o.rating, happy: o.happy, goals: o.goals, flags: o.flags, weather: o.weather, wt: o.wt, red: o.red, maxGuests: o.max, today: { ...books(), ...o.today }, past: o.past, snaps: o.snaps || [] });
+    for (const i of o.paths) p.grid[i] = PATH;
+    for (const [type, cx, cz, rot, wild, e] of o.things) { if (!ITEMS[type]) continue; const b = p.put(type, cx, cz, rot); b.born = -99; if (wild) b.wild = true; if (e) { Object.assign(b, { price: e.p, age: e.a, wear: e.w, spent: e.s, name: e.n, broken: !!e.b, today: e.t, yest: e.y, served: e.v }); if (type === 'coaster') { b.paint = e.c; b.F = un(e.F); b.B = un(e.B); b.L = un(e.L); b.open = false; if (e.o) { p.openCoaster(b); b.price = e.p; } } } }
+    p.indexTracks(); p.links(); for (const j of o.staff) p.hire(j); const f = p.field(null), cells = o.paths.filter(i => f[i] >= 0);
+    for (const [x, z, i] of o.litter) { p.litter.push({ x, z, i, r: x }); p.mess[i]++; }
+    for (let i = 0; i < o.guests && cells.length; i++) { const g = p.spawn(cells[p.R() * cells.length | 0]); g.happy = clamp(o.happy + (p.R() - 0.5) * 20, 20, 100); g.energy = 20 + p.R() * 75; } return p;
+  }
+}
+function turnRoom(q) { // can the track still turn round before the park edge?
+  const X = GW / 2 * CELL - 2, Z = GH / 2 * CELL - 2; for (const s of [-1, 1]) { let h = q, good = true; for (let i = 0; i < 34 && good; i++) { good = Math.abs(h.x) < X && Math.abs(h.z) < Z; h = extend(h, s, 0); } if (good) return true; } return false;
+}
+function z0gate(cx, cz, w, d) { return cx <= GATE[0] && cx + w > GATE[0] && cz + d > GH - 3; }
+// Distance round the edge of a building's plot, and back to a spot.
+function perim(b, x, z) { const hx = b.w * 2 - 0.5, hz = b.d * 2 - 0.5, X = x - b.x, Z = z - b.z; if (Math.abs(Z - hz) < 0.02) return X + hx; if (Math.abs(X - hx) < 0.02) return 2 * hx + hz - Z; if (Math.abs(Z + hz) < 0.02) return 2 * hx + 2 * hz + hx - X; return 4 * hx + 2 * hz + Z + hz; }
+function spot(b, s) { const hx = b.w * 2 - 0.5, hz = b.d * 2 - 0.5, P = 4 * (hx + hz); s = ((s % P) + P) % P; if (s < 2 * hx) return { x: b.x - hx + s, z: b.z + hz }; s -= 2 * hx; if (s < 2 * hz) return { x: b.x + hx, z: b.z + hz - s }; s -= 2 * hz; if (s < 2 * hx) return { x: b.x + hx - s, z: b.z - hz }; return { x: b.x - hx, z: b.z - hz + s - 2 * hx }; }
+function selfHit(p) { for (let i = 0; i < p.length; i += 2) for (let j = i + 12; j < p.length; j += 2) if (Math.abs(p[i].y - p[j].y) < 3.5 && Math.abs(p[i].x - p[j].x) < 2.6 && Math.abs(p[i].z - p[j].z) < 2.6) return true; return false; }

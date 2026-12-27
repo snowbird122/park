@@ -1,0 +1,67 @@
+// Everything you can build, what it costs and what it does. No drawing code here.
+export const CELL = 4, GW = 37, GH = 33, CX = 18, CZ = 16; // the park is a grid of 4 m squares
+export const GATE = [CX, GH - 1];
+export const wx = cx => (cx - CX) * CELL, wz = cz => (cz - CZ) * CELL;
+export const cellX = x => Math.round(x / CELL) + CX, cellZ = z => Math.round(z / CELL) + CZ;
+export const DAY = 120; // seconds in a park day
+
+// w,d: size in squares. h: height in metres. fun / thrill / sick: 0 to 10. upkeep: per day.
+export const ITEMS = {
+  path: { cat: 'path', name: 'Path', cost: 10, w: 1, d: 1, h: 3.4, tip: 'Hold A and walk to lay it. Guests only walk on paths.' },
+
+  slide: { cat: 'ride', name: 'Helter Skelter', cost: 700, w: 2, d: 2, h: 13, cap: 8, time: 13, fun: 3, thrill: 1.5, sick: 0.3, price: 3, upkeep: 35, tip: 'Cheap and cheerful. Good first ride.' },
+  carousel: { cat: 'ride', name: 'Carousel', cost: 1500, w: 3, d: 3, h: 9, cap: 16, time: 24, fun: 4, thrill: 1, sick: 0.5, price: 5, upkeep: 60, tip: 'Gentle. Nearly everyone likes it.' },
+  teacups: { cat: 'ride', name: 'Twirly Teacups', cost: 1800, w: 3, d: 3, h: 4, cap: 16, time: 22, fun: 4.6, thrill: 3.5, sick: 4, price: 5, upkeep: 70, tip: 'Spinny! Some tummies will not agree.' },
+  swings: { cat: 'ride', name: 'Sky Swings', cost: 2600, w: 3, d: 3, h: 15, cap: 16, time: 26, fun: 5.5, thrill: 5, sick: 2, price: 6, upkeep: 100, tip: 'Swing out over the park.' },
+  ship: { cat: 'ride', name: 'Swinging Ship', cost: 3200, w: 4, d: 2, h: 16, cap: 20, time: 28, fun: 6, thrill: 6.5, sick: 3.5, price: 8, upkeep: 130, tip: 'A proper thrill for brave guests.' },
+  wheel: { cat: 'ride', name: 'Big Wheel', cost: 3800, w: 5, d: 2, h: 24, cap: 24, time: 42, fun: 5.6, thrill: 1.5, sick: 0, price: 7, upkeep: 110, tip: 'Calm, with the best view in the park.' },
+  drop: { cat: 'ride', name: 'Drop Tower', cost: 4200, w: 2, d: 2, h: 29, cap: 12, time: 20, fun: 7, thrill: 8.5, sick: 2.5, price: 9, upkeep: 160, tip: 'Up slowly. Down very quickly.' },
+  coaster: { cat: 'ride', name: 'Roller Coaster', cost: 1200, w: 6, d: 2, h: 7.5, cap: 12, time: 0, fun: 5, thrill: 5, sick: 2, price: 8, upkeep: 120, tip: 'Place the station, then draw the track yourself.' },
+
+  burgers: { cat: 'shop', name: 'Burgers', cost: 500, w: 1, d: 1, h: 6, need: 'hunger', price: 8, stock: 2, upkeep: 25, tip: 'Fixes hungry guests.' },
+  drinks: { cat: 'shop', name: 'Drinks', cost: 350, w: 1, d: 1, h: 6, need: 'thirst', price: 4, stock: 0.7, upkeep: 20, tip: 'Fixes thirsty guests. Then they need toilets...' },
+  icecream: { cat: 'shop', name: 'Ice Cream', cost: 400, w: 1, d: 1, h: 6, need: 'treat', price: 5, stock: 1, upkeep: 20, tip: 'A happy little treat.' },
+  toilets: { cat: 'shop', name: 'Toilets', cost: 300, w: 1, d: 1, h: 5, need: 'loo', price: 0, stock: 0, upkeep: 20, tip: 'Free makes guests happiest.' },
+  balloons: { cat: 'shop', name: 'Balloons', cost: 450, w: 1, d: 1, h: 6, need: 'gift', price: 7, stock: 1, upkeep: 20, tip: 'Happy guests buy one and carry it round.' },
+
+  tree: { cat: 'nature', name: 'Round Tree', cost: 20, w: 1, d: 1, h: 5.5, pretty: 1, tip: 'Pretty spots make guests happier and rides more exciting.' },
+  pine: { cat: 'nature', name: 'Pine Tree', cost: 20, w: 1, d: 1, h: 6.5, pretty: 1, tip: 'Pretty spots make guests happier and rides more exciting.' },
+  blossom: { cat: 'nature', name: 'Blossom Tree', cost: 35, w: 1, d: 1, h: 5.5, pretty: 1.5, tip: 'Pink and lovely.' },
+  flowers: { cat: 'nature', name: 'Flower Bed', cost: 15, w: 1, d: 1, h: 1, pretty: 1, tip: 'Lots of colour for not much money.' },
+  hedge: { cat: 'nature', name: 'Bunny Hedge', cost: 60, w: 1, d: 1, h: 3.5, pretty: 2, tip: 'Clipped into a bunny, with great care.' },
+  bench: { cat: 'nature', name: 'Bench', cost: 20, w: 1, d: 1, h: 1.5, pretty: 0.4, near: true, tip: 'By a path, it helps tired guests stay longer.' },
+  bin: { cat: 'nature', name: 'Bin', cost: 20, w: 1, d: 1, h: 1.5, pretty: 0, near: true, tip: 'By a path near food, it stops most litter.' },
+  lamp: { cat: 'nature', name: 'Lamp', cost: 20, w: 1, d: 1, h: 4, pretty: 0.6, tip: 'A smart old-fashioned lamp.' },
+  gnome: { cat: 'nature', name: 'Giant Gnome', cost: 150, w: 1, d: 1, h: 6, pretty: 3, tip: 'He is watching over your park.' },
+  fountain: { cat: 'nature', name: 'Fountain', cost: 280, w: 2, d: 2, h: 4, pretty: 4, tip: 'The heart of a good square.' },
+};
+for (const k in ITEMS) ITEMS[k].id = k;
+export const TABS = [['ride', 'Rides'], ['path', 'Paths'], ['shop', 'Food & shops'], ['nature', 'Pretty things']];
+export const RIDE_TYPES = Object.keys(ITEMS).filter(k => ITEMS[k].cat === 'ride');
+
+export const LOAN_START = 15000, LOAN_MAX = 30000, LOAN_STEP = 1000, INTEREST = 0.02, RENT = 150; // interest and land rent, per day
+export const STAFF = { cleaner: { name: 'Cleaner', wage: 60, tip: 'Sweeps up litter' }, mechanic: { name: 'Mechanic', wage: 90, tip: 'Fixes broken rides' } };
+export const RED_TIME = 120; // seconds the bank gives you once you are out of cash
+export const MAX_GUESTS = 450;
+
+export const NAMES = 'Ada Alfie Amir Anya Archie Aria Ash Bea Ben Billie Bo Callum Cass Chloe Cleo Dana Dev Dot Eddie Elsie Ezra Faye Felix Finn Flo Frankie Gus Hana Hugo Ida Iris Ivy Jack Jada Jo Juno Kai Kit Lena Leo Lily Lou Luca Maya Mia Milo Nell Nico Noor Olive Omar Otis Pearl Pia Poppy Priya Quinn Rafi Remy Rosa Ruby Sam Sasha Sid Sol Suki Tess Theo Toby Uma Vera Wes Will Yara Zack Zoe'.split(' ');
+export const COASTER_NAMES = [['Wobbly', 'Thunder', 'Screaming', 'Giddy', 'Runaway', 'Golden', 'Rattling', 'Cosmic', 'Flying', 'Dizzy', 'Mighty', 'Moonlight', 'Bonkers', 'Velvet', 'Turbo'], ['Goose', 'Comet', 'Badger', 'Noodle', 'Kettle', 'Otter', 'Pickle', 'Dragonfly', 'Marmot', 'Biscuit', 'Hornet', 'Teapot', 'Llama', 'Rocket', 'Weasel']];
+export const PAINT = [[0xff5a4e, 0xffc23d], [0x3f8cff, 0xffffff], [0x9b6bd6, 0x8fe06a], [0xff7eb0, 0x3fb7c9], [0x2f3550, 0xff9240], [0x3fae5a, 0xffe082]];
+
+// Small steps that teach the game and pay a little.
+export const GOALS = [
+  { id: 'ride', text: 'Build a ride that touches a path', pay: 200, done: p => p.list.some(b => b.it.cat === 'ride' && b.ent && b.open) },
+  { id: 'drink', text: 'Build a Drinks stall', pay: 150, done: p => p.has('drinks') },
+  { id: 'food', text: 'Build a Burgers stall', pay: 150, done: p => p.has('burgers') },
+  { id: 'loo', text: 'Build some Toilets', pay: 150, done: p => p.has('toilets') },
+  { id: 'g40', text: 'Have 40 guests in the park', pay: 400, done: p => p.guests.length >= 40 },
+  { id: 'coaster', text: 'Finish your own roller coaster', pay: 1000, done: p => p.list.some(b => b.type === 'coaster' && b.open) },
+  { id: 'together', text: 'Go on a ride yourselves', pay: 250, done: p => p.flags.rode },
+  { id: 'pretty', text: 'Place 15 pretty things', pay: 300, done: p => p.list.filter(b => !b.wild && b.it.pretty).length >= 15 },
+  { id: 'r3', text: 'Reach 3 stars', pay: 800, done: p => p.rating >= 60 },
+  { id: 'g150', text: 'Have 150 guests in the park', pay: 1200, done: p => p.guests.length >= 150 },
+  { id: 'two', text: 'Run two roller coasters', pay: 1500, done: p => p.list.filter(b => b.type === 'coaster' && b.open).length >= 2 },
+  { id: 'loan', text: 'Pay back the whole loan', pay: 2000, done: p => p.loan <= 0 },
+  { id: 'r4', text: 'Reach 4 stars', pay: 2500, done: p => p.rating >= 80 },
+  { id: 'g300', text: 'Have 300 guests in the park', pay: 3000, done: p => p.guests.length >= 300 },
+];
