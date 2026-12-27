@@ -269,10 +269,10 @@ export class Park {
     if (b.ent) for (let i = 0; i < b.q.length; i++) { const g = b.q[i], p = this.queueSpot(b, i), dx = p.x - g.x, dz = p.z - g.z, d = Math.hypot(dx, dz), m = Math.min(d, 2.6 * dt); g.wait += dt; g.v = d > 0.12 ? 1 : 0; if (d > 0.05) { g.x += dx / d * m; g.z += dz / d * m; } const a = Math.atan2(d > 0.2 ? dx : b.x - g.x, d > 0.2 ? dz : b.z - g.z) - g.yaw; g.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 6); if (g.wait > 75) { b.q.splice(i--, 1); this.mood(g, -6); this.think(g, 'I waited far too long', 'wait'); this.release(g, b); } }
     if (b.it.cat === 'shop') { b.t -= dt; if (b.t <= 0 && b.q.length && b.ent) { const g = b.q[0], p = this.queueSpot(b, 0); if (Math.hypot(p.x - g.x, p.z - g.z) < 0.6) { b.q.shift(); this.serve(g, b); b.t = b.type === 'toilets' ? 1.4 : 2; } } return; }
     if (!b.open) return; b.age += dt / 60;
-    if (b.broken) return; b.t += dt;
+    if (b.broken) return; if (b.hurry && b.state === 'run') dt *= 5; b.t += dt; // hurry: a builder is waiting to get on
     if (b.state === 'load') {
-      b.v = 0; while (b.q.length && b.riders.length < b.it.cap && b.ent) { const g = b.q[0]; if (g.cash < b.price) { b.q.shift(); this.release(g, b); continue; } const p = this.queueSpot(b, 0); if (Math.hypot(p.x - g.x, p.z - g.z) > 1.6 && b.riders.length) break; if (Math.hypot(p.x - g.x, p.z - g.z) > 3) break; b.q.shift(); g.state = 'ride'; g.v = 0; this.spend(g, b, b.price, 'rides'); b.riders.push(g); }
-      const full = b.riders.length >= b.it.cap; if (b.hold > 0) b.hold -= dt; else if ((b.riders.length || b.players) && b.t > (full ? 3 : b.players ? 4 : 8)) { b.state = 'run'; b.t = 0; b.lap = 0; b.laps = (b.laps || 0) + 1; }
+      b.v = 0; while (b.q.length && b.riders.length < b.it.cap - b.players && b.ent) { const g = b.q[0]; if (g.cash < b.price) { b.q.shift(); this.release(g, b); continue; } const p = this.queueSpot(b, 0); if (Math.hypot(p.x - g.x, p.z - g.z) > 1.6 && b.riders.length) break; if (Math.hypot(p.x - g.x, p.z - g.z) > 3) break; b.q.shift(); g.state = 'ride'; g.v = 0; this.spend(g, b, b.price, 'rides'); b.riders.push(g); }
+      const full = b.riders.length >= b.it.cap - b.players; if (b.hold > 0) b.hold -= dt; else if ((b.riders.length || b.players) && b.t > (full ? 3 : b.players ? 4 : 8)) { b.state = 'run'; b.t = 0; b.lap = 0; b.laps = (b.laps || 0) + 1; }
     } else if (b.track) {
       const v = b.track.speed(b.s); b.v += clamp(v - b.v, -30 * dt, 14 * dt); if (b.s < 24 && b.lap < 40) b.v = Math.min(b.v, 2.5 + b.lap * 0.9); const ds = Math.max(b.v, 1.5) * dt; b.s += ds; b.lap += ds; if (b.s >= b.track.length) b.s -= b.track.length;
       if (b.lap > b.track.length - 1 && b.s > 19 && b.s < 60) { b.s = 20; this.unload(b); }
