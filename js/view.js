@@ -5,6 +5,7 @@ import { GW, GH, GATE, wx, wz, ITEMS, CELL } from './data.js';
 import { PROPS, RIDES, geo, whole, turned, Builder } from './models.js';
 import { Rails } from './rails.js';
 import { rng, at } from './sim.js';
+import { held } from './jobs.js';
 
 const TAU = Math.PI * 2, m4 = new THREE.Matrix4(), m5 = new THREE.Matrix4(), col = new THREE.Color(), v3 = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3();
 const SHIRTS = [0xff5a4e, 0xffc23d, 0x3fb7c9, 0x5a55e0, 0xff7eb0, 0x6cc24a, 0xffffff, 0xff9240, 0x9b6bd6], SKINS = [0xffdcc0, 0xf3c19a, 0xd99a6c, 0xa86c45, 0x74482e], HAIR = [0x3a2a22, 0x6b4226, 0xd9a441, 0x1f1c24, 0xb8502c, 0xcfcfd6], LEGS = [0x3d4a7a, 0x54443c, 0x6b7a8f, 0xc9b48a];
@@ -18,7 +19,7 @@ const yawM = (o, x, y, z, a, s = 1, sy = s) => { const c = Math.cos(a), n = Math
 const pop = t => t >= 1 ? 1 : 1 - Math.pow(1 - t, 3) + Math.sin(t * Math.PI) * 0.22;
 
 // ---------- Little pictures that float over heads ----------
-export const ICONS = ['sad', 'heart', 'home', 'loo', 'drink', 'food', 'sick', 'money', 'wait', 'scared', 'bored', 'litter', 'coin', 'broken', 'nopath', 'soon'];
+export const ICONS = ['sad', 'heart', 'home', 'loo', 'drink', 'food', 'sick', 'money', 'wait', 'scared', 'bored', 'litter', 'coin', 'broken', 'nopath', 'soon', 'water', 'camera', 'hat', 'crate', 'child', 'family'];
 export function drawIcon(c, name, x, y, s) { // s: size in pixels
   c.save(); c.translate(x + s / 2, y + s / 2); c.scale(s / 100, s / 100); c.lineCap = c.lineJoin = 'round';
   const disc = (px, py, r, f) => { c.fillStyle = f; c.beginPath(); c.arc(px, py, r, 0, TAU); c.fill(); }, line = (w, col, ...p) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.stroke(); }, poly = (f, ...p) => { c.fillStyle = f; c.beginPath(); c.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.closePath(); c.fill(); };
@@ -40,16 +41,23 @@ export function drawIcon(c, name, x, y, s) { // s: size in pixels
   if (name === 'litter') { poly('#9aa3b5', -18, -12, 18, -12, 14, 28, -14, 28); line(7, '#6b7488', -23, -16, 23, -16); line(5, '#6b7488', -6, -23, 6, -23); }
   if (name === 'broken') { c.rotate(0.7); line(13, '#fff', 0, -8, 0, 28); c.strokeStyle = '#fff'; c.lineWidth = 11; c.beginPath(); c.arc(0, -18, 12, -0.9, Math.PI + 0.9); c.stroke(); }
   if (name === 'nopath') { c.fillStyle = '#fff'; c.font = '900 62px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('?', 0, 3); }
+  const oval = (x, y, a, b, f) => { c.fillStyle = f; c.beginPath(); c.ellipse(x, y, a, b, 0, 0, TAU); c.fill(); };
+  if (name === 'water') { disc(0, 8, 20, '#3f8cff'); poly('#3f8cff', -18, 0, 0, -33, 18, 0); disc(-7, 9, 5, '#bfe0ff'); }
+  if (name === 'camera') { poly(D, -29, -13, -13, -13, -9, -22, 9, -22, 13, -13, 29, -13, 29, 21, -29, 21); disc(0, 4, 14, '#fff'); disc(0, 4, 9, '#3fb7c9'); disc(21, -6, 3, '#ffd23d'); }
+  if (name === 'hat') { oval(0, 12, 32, 9, '#e2b13c'); poly('#ffc23d', -17, 10, -13, -18, 13, -18, 17, 10); oval(0, -18, 13, 5, '#ffc23d'); poly('#ff5a4e', -17, 9, -16, 0, 16, 0, 17, 9); }
+  if (name === 'crate') { poly('#c98a4b', -25, -23, 25, -23, 25, 25, -25, 25); line(6, '#8a5a2b', -22, -20, 22, -20, 22, 22, -22, 22, -22, -20, 22, 22); }
+  if (name === 'child') { face('#ffd9b8'); arc(0, 21, 10, 1.15 * Math.PI, 1.85 * Math.PI); oval(15, 7, 5, 8, '#3f8cff'); }
+  if (name === 'family') { for (const [x, y, r, f] of [[-14, -14, 10, '#ff5a4e'], [14, -14, 10, '#3f8cff'], [0, 4, 8, '#ffc23d']]) { disc(x, y, r, '#f3c19a'); poly(f, x - r, y + r + 2, x + r, y + r + 2, x + r + 2, 27, x - r - 2, 27); } }
   c.restore();
 }
 class Bubbles { // camera-facing pictures
   constructor(scene, n) {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 512; const c = cv.getContext('2d'); ICONS.forEach((k, i) => drawIcon(c, k, (i % 4) * 128 + 6, (i >> 2) * 128 + 6, 116));
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 1024; const c = cv.getContext('2d'); ICONS.forEach((k, i) => drawIcon(c, k, (i % 4) * 128 + 6, (i >> 2) * 128 + 6, 116));
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; this.n = n; this.g = new THREE.BufferGeometry();
     this.pos = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage); this.inf = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage); this.g.setAttribute('position', this.pos); this.g.setAttribute('inf', this.inf);
     this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { map: { value: t }, vh: { value: 1000 } },
       vertexShader: 'attribute vec3 inf; uniform float vh; varying vec2 vI; void main(){ vI=vec2(inf.x,inf.z); vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; gl_Position.z-=.004*gl_Position.w; gl_PointSize=clamp(inf.y*vh*projectionMatrix[1][1]*.5/gl_Position.w,0.,150.); }',
-      fragmentShader: 'uniform sampler2D map; varying vec2 vI; void main(){ float i=floor(vI.x+.5); vec2 u=(vec2(mod(i,4.),floor(i/4.))+gl_PointCoord)/4.; vec4 c=texture2D(map,vec2(u.x,1.-u.y)); c.a*=vI.y; if(c.a<.05) discard; gl_FragColor=c; #include <colorspace_fragment>\n }'.replace('#include', '\n#include') });
+      fragmentShader: 'uniform sampler2D map; varying vec2 vI; void main(){ float i=floor(vI.x+.5); vec2 u=(vec2(mod(i,4.),floor(i/4.))+gl_PointCoord)/vec2(4.,8.); vec4 c=texture2D(map,vec2(u.x,1.-u.y)); c.a*=vI.y; if(c.a<.05) discard; gl_FragColor=c; #include <colorspace_fragment>\n }'.replace('#include', '\n#include') });
     this.pts = new THREE.Points(this.g, this.mat); this.pts.frustumCulled = false; this.pts.renderOrder = 5; scene.add(this.pts); this.k = 0;
   }
   begin() { this.k = 0; }
@@ -117,6 +125,9 @@ export class View {
     this.loons = instanced(scene, new THREE.SphereGeometry(0.42, 10, 8).scale(1, 1.18, 1), 200, { mat: plain, moving: true }); this.strings = instanced(scene, new THREE.BoxGeometry(0.025, 1, 0.025).translate(0, 0.5, 0), 200, { mat: plain, moving: true });
     this.brolly = instanced(scene, new Kit().cyl(0.02, 0.95, 0.42, 0xffffff, 0, 2.5, 0, {}, 8).cyl(0.03, 0.03, 1.2, 0x9a9aa8, 0.0, 1.95, 0, {}, 4).geometry(), MAXP, { moving: true });
     this.litter = instanced(scene, new Kit().box(0.34, 0.12, 0.26, 0xffffff, 0, 0.14, 0, { ry: 0.5 }).box(0.2, 0.22, 0.2, 0xff8a7a, 0.28, 0.18, 0.12, { rx: 0.4, rz: 0.5 }).geometry(), 400);
+    this.hats = instanced(scene, new Kit().cyl(0.52, 0.52, 0.06, 0xffffff, 0, 0.03, 0, {}, 14).cyl(0.24, 0.29, 0.34, 0xffffff, 0, 0.2, 0, {}, 12).cyl(0.3, 0.3, 0.1, 0x3a2f55, 0, 0.1, 0, {}, 12).geometry(), 6, { cast: true, moving: true });
+    this.crates = instanced(scene, new Kit().box(0.95, 0.8, 0.8, 0xd9a05c, 0, 0.42, 0).box(1.02, 0.14, 0.87, 0x9a6330, 0, 0.12, 0).box(1.02, 0.14, 0.87, 0x9a6330, 0, 0.72, 0).ball(0.16, 0xff5a4e, -0.2, 0.86, 0.05).ball(0.16, 0xffc23d, 0.15, 0.86, -0.1).ball(0.16, 0x6cc24a, 0.12, 0.86, 0.2).geometry(), 6, { cast: true, moving: true });
+    this.plans = [0, 1].map(() => { const q = instanced(scene, new THREE.BoxGeometry(1, 1, 1), 900, { mat: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, fog: false }) }); q.setColorAt(0, col.set(0xffffff)); return { q, key: null, box: null }; }); this.dry = new Set();
     this.bits = instanced(scene, new THREE.BoxGeometry(1, 1, 1), MAXD, { mat: plain, moving: true }); this.dots = []; this.coins = [];
     this.bub = new Bubbles(scene, 420); this.builders = [new Builder(scene, 0), new Builder(scene, 1)];
     // placing: see-through preview, coloured plate, arrow for the front
@@ -133,9 +144,12 @@ export class View {
     for (const [id, r] of this.rides) if (!p.things.has(id)) { r.dispose(); this.rides.delete(id); }
     for (const t in PROPS) { const l = by[t] || []; let q = this.props[t]; if (!q && !l.length) continue; if (!q || q.instanceMatrix.count < l.length) { if (q) { this.scene.remove(q); q.dispose(); } q = this.props[t] = instanced(this.scene, geo(t, PROPS[t]), l.length + 40, { cast: true, receive: true }); } q.userData.l = l; l.forEach((b, i) => q.setMatrixAt(i, this.spot(b, m4))); q.count = l.length; q.instanceMatrix.needsUpdate = true; }
   }
-  spot(b, o) { const s = this.pops.has(b.id) ? pop((this.time - this.pops.get(b.id)) / 0.45) : 1; if (b.wild) { const h = (b.id * 7919 % 97) / 97, k = 0.85 + h * 0.5; return yawM(o, b.x + (h - 0.5) * 1.6, 0, b.z + ((h * 13 % 1) - 0.5) * 1.6, h * 30, k); } return yawM(o, b.x, 0.02, b.z, b.rot * Math.PI / 2, 0.6 + 0.4 * s, Math.max(0.01, s)); }
+  spot(b, o) { const s = this.pops.has(b.id) ? pop((this.time - this.pops.get(b.id)) / 0.45) : 1; if (b.wild) { const h = (b.id * 7919 % 97) / 97, k = 0.85 + h * 0.5; return yawM(o, b.x + (h - 0.5) * 1.6, 0, b.z + ((h * 13 % 1) - 0.5) * 1.6, h * 30, k); } return yawM(o, b.x, 0.02, b.z, b.rot * Math.PI / 2, 0.6 + 0.4 * s, Math.max(0.01, s) * (this.dry.has(b.id) ? 0.5 : 1)); }
+  wilt() { // flowers waiting for water droop and turn brown
+    const p = this.p, l = p.jobs.filter(j => j.kind === 'water').map(j => j.b.id), k = l.join() + '/' + (l.length ? p.thingV : ''); if (k === this.dryK) return; this.dryK = k; this.dry = new Set(l); const q = this.props.flowers; if (!q) return; q.userData.l.forEach((b, i) => { q.setMatrixAt(i, this.spot(b, m4)); q.setColorAt(i, col.set(this.dry.has(b.id) ? 0x9a7a4a : 0xffffff)); }); q.instanceMatrix.needsUpdate = true; if (q.instanceColor) q.instanceColor.needsUpdate = true;
+  }
   update(dt, now = performance.now()) {
-    const p = this.p; this.time += dt; this.sync(now);
+    const p = this.p; this.time += dt; this.sync(now); this.wilt();
     if (this.pops.size) { const done = []; for (const [id, t] of this.pops) { const b = p.things.get(id), end = this.time - t > 0.45; if (end) done.push(id); if (!b) continue; const r = this.rides.get(id); if (r) { const s = end ? 1 : pop((this.time - t) / 0.45); r.g.scale.set(0.6 + 0.4 * s, Math.max(0.01, s), 0.6 + 0.4 * s); } } for (const id of done) this.pops.delete(id); for (const t in this.props) { const q = this.props[t], l = q.userData.l; let any = false; l.forEach((b, i) => { if (this.pops.has(b.id) || done.includes(b.id)) { q.setMatrixAt(i, this.spot(b, m4)); any = true; } }); if (any) q.instanceMatrix.needsUpdate = true; } }
     for (const r of this.rides.values()) r.update(p, now);
     this.bub.begin(); this.people(dt); this.effects(dt); this.bub.end();
@@ -154,6 +168,16 @@ export class View {
       if (g.gift && nb < 200) { const s = g.size, sx = Math.sin(t * 1.3 + g.ph) * 0.12; B2.setMatrixAt(nb, m4.makeTranslation(g.x + 0.35 + sx, 2.75 + s * 0.4, g.z)); B2.setColorAt(nb, col.set(GIFTS[g.gift - 1])); S2.setMatrixAt(nb, m4.makeScale(1, 1.55 + s * 0.4, 1).setPosition(g.x + 0.35 + sx * 0.5, 0.8, g.z)); nb++; }
       else if (wet && (g.look >> 3) % 3 && g.state === 'walk') { this.brolly.setMatrixAt(nu, yawM(m4, g.x, 0, g.z, g.yaw, g.size)); this.brolly.setColorAt(nu++, col.set(BROLLY[g.look % 6])); } n++; }
     for (const s of p.staff) { if (n >= MAXP) break; s.look = s.look || (s.lk = s.lk || 1 + Math.random() * 1e5 | 0); dress(s, s.job); walker(s, 1.06, s.x, s.z, s.yaw, s.walk * 2.2, 1); if (s.work > 0) bub.put(ICONS.indexOf('broken'), s.x, 3.1, s.z, 1.2); n++; }
+    // Little jobs: a picture over each one, the people in them, and the loose hat and boxes.
+    let nh = 0, nc = 0; const fig = (g, x, z, yaw, v = 0) => { if (n >= MAXP) return; dress(g); walker(g, g.size, x, z, yaw, v ? t * 9 : 0, v); n++; }, mark = (icon, x, y, z, s = 2) => bub.put(ICONS.indexOf(icon), x, y + Math.sin(t * 3 + x) * 0.15, z, s);
+    const crew = (j, o) => o.figs || (o.figs = [[-0.75, 1.02, 0], [0.75, 0.96, 0], [0, 0.6, 0.7]].map(([dx, size, dz], i) => ({ dx, dz, size, look: (o.look + i * 7919) >>> 0 })));
+    for (const j of p.jobs) { const h = held(p, j);
+      if (j.kind === 'water') mark('water', j.x, 2.9, j.z);
+      if (j.kind === 'photo') { for (const g of crew(j, j)) fig(g, j.x + g.dx, j.z + g.dz - 0.3, g.dx * -0.25); mark('camera', j.x, 3.6, j.z); }
+      if (j.kind === 'hat') { this.hats.setMatrixAt(nh, m4.compose(v3.set(j.x, 0.12 + j.y, j.z), Q.setFromAxisAngle(S.set(0.35, 1, 0.2).normalize(), j.spin * 2), S.set(1.25, 1.25, 1.25))); this.hats.setColorAt(nh++, col.set(GIFTS[j.look % 5])); mark('hat', j.x, 2.3 + j.y, j.z, 1.8); }
+      if (j.kind === 'crate') { this.crates.setMatrixAt(nc++, yawM(m4, j.x, 0.05 + (j.y || 0), j.z, j.yaw || 0)); if (h) mark('crate', j.b.x, Math.min(j.b.it.h + 1.5, 9), j.b.z, 3); else mark('crate', j.x, 2.6, j.z); }
+      if (j.kind === 'child') { j.me = j.me || { size: 0.62, look: j.look }; fig(j.me, j.x, j.z, j.yaw, h && j.v > 0.5 ? 1 : 0); if (!h) mark('child', j.x, 2.6, j.z); for (const g of crew(j, j.home).slice(0, 2)) fig(g, j.home.x + g.dx, j.home.z + g.dz, 0); mark('family', j.home.x, 3.4, j.home.z, h ? 3 : 1.6); } }
+    this.hats.count = nh; if (nh) this.hats.instanceMatrix.needsUpdate = this.hats.instanceColor.needsUpdate = true; this.crates.count = nc; if (nc) this.crates.instanceMatrix.needsUpdate = true;
     for (const k in C) { const q = C[k]; q.count = n; q.instanceMatrix.clearUpdateRanges(); q.instanceMatrix.addUpdateRange(0, n * 16); q.instanceMatrix.needsUpdate = true; if (recol) q.instanceColor.needsUpdate = true; }
     B2.count = S2.count = nb; B2.instanceMatrix.needsUpdate = S2.instanceMatrix.needsUpdate = true; if (B2.instanceColor) B2.instanceColor.needsUpdate = true; this.brolly.count = nu; if (nu) this.brolly.instanceMatrix.needsUpdate = this.brolly.instanceColor.needsUpdate = true; this.shown = n;
   }
@@ -172,6 +196,13 @@ export class View {
   ghost(n, type, x, z, w, d, rot, ok, front) {
     const h = this.ghosts[n]; h.g.visible = !!type; if (!type) return; if (h.type !== type) { h.type = type; h.shape.visible = type !== 'clear' && type !== 'path'; if (h.shape.visible) h.shape.geometry = whole(type); }
     h.g.position.set(x, 0.1, z); h.plate.scale.set(w * CELL, 1, d * CELL); h.plate.material.color.set(type === 'clear' ? (ok ? 0xffa53d : 0xbbbbbb) : ok ? 0x7fe05a : 0xff4a3d); h.shape.rotation.y = rot * Math.PI / 2; h.shape.material.color.set(ok ? 0xffffff : 0xff9a90); h.arrow.visible = !!front; const a = rot * Math.PI / 2, L = (rot & 1 ? w : d) * 2 + 1.2; h.arrow.position.set(Math.sin(a) * L, 0.1, Math.cos(a) * L); h.arrow.rotation.y = a;
+  }
+  // The outline of a ready-made coaster before it is paid for. Returns its middle and size; plan null hides it.
+  outline(n, plan, ok) {
+    const O = this.plans[n], q = O.q; if (!plan) { q.count = 0; O.key = null; return null; } if (O.key === plan && O.ok === ok) return O.box; O.key = plan; O.ok = ok; const P = plan.F.concat(plan.L), step = Math.max(2, Math.ceil(P.length / 280)), a = new THREE.Vector3(), b = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1); let k = 0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, h = 0;
+    const bar = (w, t, c) => { const L = a.distanceTo(b); if (L < 0.01 || k >= 900) return; Q.setFromUnitVectors(Z, v3.subVectors(b, a).normalize()); q.setMatrixAt(k, m4.compose(v3.addVectors(a, b).multiplyScalar(0.5), Q, S.set(w, t, L + 0.25))); q.setColorAt(k++, col.set(c)); };
+    for (let i = 0; i < P.length - 1; i += step) { const A = P[i], B = P[Math.min(P.length - 1, i + step)]; x0 = Math.min(x0, A.x); x1 = Math.max(x1, A.x); z0 = Math.min(z0, A.z); z1 = Math.max(z1, A.z); h = Math.max(h, A.y); a.set(A.x, 0.22, A.z); b.set(B.x, 0.22, B.z); bar(2.2, 0.06, 0x2f3550); a.set(A.x, A.y, A.z); b.set(B.x, B.y, B.z); bar(1.3, 0.35, ok ? 0xffe14a : 0xff5a4e); if (i % (step * 4) === 0 && A.y > 2) { a.set(A.x, 0.2, A.z); b.set(A.x + 0.01, A.y, A.z); bar(0.25, 0.25, 0xffffff); } }
+    q.count = k; q.instanceMatrix.needsUpdate = q.instanceColor.needsUpdate = true; return O.box = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.max(x1 - x0, z1 - z0) / 2, h };
   }
   ring(n, b, x, z) { const r = this.rings[n]; r.visible = !!b; if (b) { const k = 1.03 + Math.sin(this.time * 5) * 0.02; r.position.set(b.x, 0.3 + n * 0.05, b.z); r.scale.set(b.w * 2 * k, 1, b.d * 2 * k); } }
   arrow(n, on, x, y, z, big = 1) { const a = this.arrows[n]; a.visible = on; if (on) { a.position.set(x, y + 3.6 + Math.sin(this.time * 4) * 0.12, z); a.rotation.y = this.time * 1.5; a.scale.setScalar(big); } }

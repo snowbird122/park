@@ -6,6 +6,7 @@ import { pairOf } from './view.js';
 import { newFrame } from './rails.js';
 import { idle, buzz } from './input.js';
 import { DEFAULT_LOOK } from './models.js';
+import { JOBS, jobDone, held, hold, blow } from './jobs.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), M = new THREE.Matrix4(), fr = newFrame(), P3 = new THREE.Vector3();
 const EDGE_X = GW * CELL / 2 - 1.2, EDGE_Z = GH * CELL / 2 - 1.2;
@@ -14,7 +15,7 @@ export const key = (b, t) => `<span><b class="${b.toLowerCase()}">${b === 'S' ? 
 export class Player {
   constructor(G, n) { this.G = G; this.n = n; this.dev = null; this.d = idle(); this.look = { ...DEFAULT_LOOK[n] }; this.cam = null; this.fresh(); }
   fresh() { // back to standing at the gate
-    Object.assign(this, { x: this.n ? 2.5 : -2.5, z: wz(GATE[1]) - 15, y: 0, vx: 0, vz: 0, vy: 0, yaw: Math.PI, work: false, mode: 'walk', panel: null, tool: null, b: null, end: 'F', ride: null, on: false, near: null, err: '', errT: 0, stuck: 0, hands: 0, camMode: 0, away: 0, acc: 0, hopT: 0, snap: true });
+    Object.assign(this, { x: this.n ? 2.5 : -2.5, z: wz(GATE[1]) - 15, y: 0, vx: 0, vz: 0, vy: 0, yaw: Math.PI, work: false, mode: 'walk', panel: null, tool: null, b: null, end: 'F', ride: null, on: false, near: null, err: '', errT: 0, stuck: 0, hands: 0, camMode: 0, away: 0, acc: 0, carry: null, job: null, frame: null, yay: '', yayT: 0, hopT: 0, snap: true });
   }
   get joined() { return this.dev !== null; }
   get mate() { const o = this.G.players[1 - this.n]; return o.joined ? o : null; }
@@ -22,12 +23,13 @@ export class Player {
   fail(msg, quiet) { if (this.errT < 1.2 || this.err !== msg) { this.err = msg; if (!quiet) { this.G.sound.play('no'); this.buzz(90, 0.3); } } this.errT = 2.6 + Math.max(0, msg.length - 40) * 0.05; }
 
   update(dt) {
-    const d = this.d; if (this.away > 1 && this.mode === 'draw') this.stopDraw(); if (this.errT > 0) this.errT -= dt; this.work = false; if (this.b && !this.G.p.things.has(this.b.id)) { this.b = null; if (this.mode === 'draw') this.mode = 'walk'; }
+    const d = this.d; if (this.away > 1 && this.mode === 'draw') this.stopDraw(); if (this.errT > 0) this.errT -= dt; if (this.yayT > 0) this.yayT -= dt; this.work = false; if (this.mode !== 'walk') this.carry = this.job = null; if (this.b && !this.G.p.things.has(this.b.id)) { this.b = null; if (this.mode === 'draw') this.mode = 'walk'; }
     if (this.panel && this.panel.kind === 'pick') this.choosing();
     if (this.panel) { this.move(0, 0, dt); this.G.ui.input(this, d); }
     else this[this.mode === 'ride' ? 'aboard' : this.mode](dt, d);
     const v = this.G.view, n = this.n; if (this.mode !== 'place' && this.mode !== 'draw') v.ghost(n, null);
-    const ringed = this.panel ? this.panel.b : this.mode === 'walk' ? this.near : null; v.ring(n, ringed && this.G.p.things.has(ringed.id) ? ringed : null);
+    const P = this.panel, q = P && P.kind === 'pick' && P.plans && P.plans[P.show || P.hi] || null; this.frame = v.outline(n, q, q && this.G.p.cash + P.b.credit >= q.cost);
+    const ringed = P ? P.b : this.mode === 'walk' ? this.carry ? this.carry.b : this.near : null; v.ring(n, ringed && this.G.p.things.has(ringed.id) ? ringed : null);
   }
 
   // ---------- Walking ----------
@@ -56,11 +58,31 @@ export class Player {
   accept(v) { this.G.sound.play('ok'); if (v.kind === 'ride') this.go(v.b); else this.startDraw(v.b); }
   walk(dt, d) {
     const G = this.G, p = G.p; this.move(d.x, d.y, dt, d.B || d.LT || d.RT); this.findNear(); const b = this.near;
-    for (const l of p.litter) if (Math.abs(l.x - this.x) < 1.5 && Math.abs(l.z - this.z) < 1.5 && this.y < 1) { p.sweep(l); G.sound.play('sweep'); G.view.puff(l.x, 0.4, l.z, 0xffffff, 5, 0.25, 1.6, 0.5); this.swept = (this.swept || 0) + 1; break; }
+    for (const l of p.litter) if (Math.abs(l.x - this.x) < 1.5 && Math.abs(l.z - this.z) < 1.5 && this.y < 1) { p.sweep(l, true); G.sound.play('sweep'); G.view.puff(l.x, 0.4, l.z, 0xffffff, 5, 0.25, 1.6, 0.5); this.swept = (this.swept || 0) + 1; break; }
     if (d.hit.X) return G.ui.open(this, 'build'); if (d.hit.Y) return G.ui.open(this, 'book'); const v = this.invite(); if (v && d.hit.RB) return this.accept(v);
-    if (b && b.broken && d.A) { this.work = true; this.fixT = (this.fixT || 0) - dt; if (this.fixT <= 0) { this.fixT = 0.28; G.sound.play('fix'); this.buzz(60, 0.35); G.view.puff(b.x + (this.x - b.x) * 0.8, 1.6, b.z + (this.z - b.z) * 0.8, 0xffd23f, 3, 0.2, 2, 0.4); } if (p.repair(b, dt / 3)) { G.sound.play('good'); G.view.confetti(b.x, 3, b.z, 30); } return; }
+    this.catchHat(); if (this.carry) return this.haul(dt, d); this.job = this.findJob();
+    if (b && b.broken && d.A) { this.work = true; this.fixT = (this.fixT || 0) - dt; if (this.fixT <= 0) { this.fixT = 0.28; G.sound.play('fix'); this.buzz(60, 0.35); G.view.puff(b.x + (this.x - b.x) * 0.8, 1.6, b.z + (this.z - b.z) * 0.8, 0xffd23f, 3, 0.2, 2, 0.4); } if (p.repair(b, dt / 3, true)) { G.sound.play('good'); G.view.confetti(b.x, 3, b.z, 30); } return; }
+    if (this.job && this.doJob(this.job, dt, d)) return;
     if (d.hit.A) { if (b && b.type === 'coaster' && !b.open) return this.begin(b); if (b && !b.broken) return G.ui.open(this, 'thing', b); this.hop(); }
   }
+  // ---------- Little jobs ----------
+  findJob() { const p = this.G.p; let best = null, bd = 2.8; for (const j of p.jobs) { if (j.kind === 'hat' || held(p, j)) continue; const d = Math.hypot(j.x - this.x, j.z - this.z) - (j.kind === 'water' ? 0.6 : 0); if (d < bd) { bd = d; best = j; } } return best; }
+  paid(j, x, z) { const G = this.G, v = jobDone(G.p, j); this.yay = `Thank you! +${money(v)}`; this.yayT = 2.2; G.sound.play('good'); this.buzz(140, 0.4); G.view.confetti(x, 2.5, z, 24); if (this.job === j) this.job = null; }
+  doJob(j, dt, d) { // true when the button was used for it
+    const G = this.G; if (j.kind === 'water') { if (!d.A) return false; this.work = true; j.fix += dt / 1.3; this.fixT = (this.fixT || 0) - dt; if (this.fixT <= 0) { this.fixT = 0.16; G.sound.play('water'); G.view.puff(j.x + (this.x - j.x) * 0.4, 1.5, j.z + (this.z - j.z) * 0.4, 0x4fa9ee, 4, 0.16, -2, 0.5); } if (j.fix >= 1) this.paid(j, j.x, j.z); return true; }
+    if (!d.hit.A) return false; if (j.kind === 'photo') { G.sound.play('photo'); G.view.puff(j.x, 2.2, j.z + 0.6, 0xffffff, 10, 0.7, 0.4, 0.35); this.paid(j, j.x, j.z); } else { this.carry = j; hold(G.p, j, this.n); G.sound.play('ok'); this.buzz(80, 0.3); } return true;
+  }
+  haul(dt, d) { // carrying a box to its stall, or walking a lost child home
+    const G = this.G, p = G.p, j = this.carry; if (!p.jobs.includes(j) || held(p, j) && j.by !== this.n) { this.carry = null; return; } hold(p, j, this.n);
+    if (d.hit.A) { this.carry = null; j.byT = -9; j.y = 0; G.sound.play('back'); return; }
+    if (j.kind === 'crate') { j.x = this.x + Math.sin(this.yaw) * 0.85; j.z = this.z + Math.cos(this.yaw) * 0.85; j.yaw = this.yaw; j.y = this.y + 0.75; const b = j.b; if (Math.max(Math.abs(this.x - b.x) - b.w * 2, Math.abs(this.z - b.z) - b.d * 2) < 1.6) { this.carry = null; this.paid(j, b.x, b.z); } return; }
+    const dx = this.x - j.x, dz = this.z - j.z, r = Math.hypot(dx, dz), go = Math.max(0, r - 1.5) * Math.min(1, dt * 9); if (r > 0.1) { j.x += dx / r * go; j.z += dz / r * go; j.yaw = Math.atan2(dx, dz); } j.v = dt > 0 ? go / dt : 0;
+    if (Math.min(Math.hypot(this.x - j.home.x, this.z - j.home.z), Math.hypot(j.x - j.home.x, j.z - j.home.z)) < 3) { this.carry = null; this.paid(j, j.home.x, j.home.z); this.yay = `${j.name} is home! +${money(JOBS.child.pay)}`; }
+  }
+  catchHat() { const G = this.G, p = G.p; for (const j of p.jobs) { if (j.kind !== 'hat') continue; const r = Math.hypot(j.x - this.x, j.z - this.z); if (r < 1.7) return this.paid(j, j.x, j.z); if (blow(p, j, this.x, this.z)) { G.sound.play('gust'); G.view.puff(j.x, 0.6, j.z, 0xffffff, 5, 0.25, 1, 0.5); } } }
+  // Which way to walk, as an arrow on the screen.
+  way(x, z) { const dx = x - this.x, dz = z - this.z; return '→↘↓↙←↖↑↗'[(Math.round(Math.atan2(dz, dx) / Math.PI * 4) + 8) % 8]; }
+  jobLine() { const j = this.job; return j.kind === 'water' ? key('A', 'Hold to water the flowers') : j.kind === 'photo' ? key('A', 'Take their photo') : j.kind === 'crate' ? key('A', `Pick up the box for the ${j.b.name}`) : key('A', `Help ${j.name} find the family`); }
   hop() { // a hop near guests makes them smile
     if (this.y > 0) return; this.vy = 8.5; this.y = 0.01; const G = this.G, p = G.p; G.sound.play('hop');
     for (const g of p.guests) if (g.state !== 'ride' && Math.hypot(g.x - this.x, g.z - this.z) < 5 && !(g.waved > p.time - 40)) { g.waved = p.time; p.mood(g, 4); g.thought = `Hi, ${this.n ? 'pink' : 'blue'} builder!`; g.icon = 'heart'; g.show = 4; }
@@ -109,11 +131,11 @@ export class Player {
   choosing() {
     const P = this.panel, p = this.G.p, b = P.b; if (!p.things.has(b.id)) return; if (b.open) { this.panel = null; return; } if (b.F.length || b.B.length) { P.plans = null; return; }
     const v = p.pathV + '/' + p.thingV; if (!P.plans || P.v !== v) { P.v = v; P.plans = {}; P.job = null; P.since = performance.now(); }
-    const end = performance.now() + 7; while (performance.now() < end) { const k = P.want || Object.keys(SHAPES).find(k => P.plans[k] === undefined); if (!k) return; P.job = P.job || p.planner(b, k); const r = P.job.next(), late = performance.now() - P.since > 6000; if (r.done || late) { P.plans[k] = r.done ? r.value : null; P.job = null; P.since = performance.now(); if (P.want) return this.wanted(b, P); } }
+    const end = performance.now() + 7; while (performance.now() < end) { const k = P.want || P.show && P.plans[P.show] === undefined && P.show || Object.keys(SHAPES).find(k => P.plans[k] === undefined); if (!k) return; if (P.jobK !== k) { P.jobK = k; P.job = null; P.since = performance.now(); } P.job = P.job || p.planner(b, k); const r = P.job.next(), late = performance.now() - P.since > 6000; if (r.done || late) { P.plans[k] = r.done ? r.value : null; P.job = null; P.since = performance.now(); if (P.want || P.show === k) return this.wanted(b, P, k); } }
   }
-  wanted(b, P) { // the size chosen in the build menu is worked out: build it, or say why not
-    const s = SHAPES[P.want], q = P.plans[P.want], why = q ? this.G.p.buildPlan(b, q) : 'fit'; P.want = ''; if (!why) return this.opened(b);
-    P.note = why === 'fit' ? `The ${s.name.toLowerCase()} does not fit here. Pick another, or take the station away and try a more open spot.` : why; this.G.sound.play('no');
+  wanted(b, P, k) { // the size chosen in the build menu is worked out: show it and ask, or say why not
+    const s = SHAPES[k]; P.want = ''; P.sel = 0; if (P.plans[k]) { P.show = k; this.G.sound.play('ok'); return; }
+    P.show = ''; P.note = `The ${s.name.toLowerCase()} does not fit here. Pick another, or take the station away and try a more open spot.`; this.G.sound.play('no');
   }
   opened(b) { // a coaster has just been finished
     const G = this.G, h = G.p.station(b).out, o = this.mate; G.sound.play('goal'); this.buzz(500, 0.9); if (o) o.buzz(500, 0.9); for (const e of [-8, 0, 8]) G.view.confetti(b.x + e, 5, b.z, 70); if (o && o.mode === 'draw' && o.b === b) { o.mode = 'walk'; o.x = b.x; o.z = b.z + 7; o.snap = true; } this.mode = 'walk'; this.x = h.x; this.z = h.z + 4; this.snap = true; G.ui.open(this, 'made', b);
@@ -172,7 +194,7 @@ export class Player {
   // The line of button help at the bottom of this player's side.
   help() {
     const p = this.G.p, d = this.d, L = []; if (this.away > 1) return `<i class="err">Player ${this.n + 1}'s controller is off</i><span>Turn it on to keep playing</span>`; if (this.panel) return ''; const say = this.errT > 0 ? `<i class="err">${this.err}</i>` : '';
-    if (this.mode === 'walk') { const b = this.near, v = this.invite(); if (v) L.push(key('RB', v.kind === 'ride' ? `Ride the ${v.b.name} too` : 'Help build the track')); if (!(v && v.kind === 'draw' && v.b === b)) L.push(b ? b.broken ? key('A', `Hold to fix the ${b.name}`) : b.type === 'coaster' && !b.open ? key('A', b.F.length + b.B.length ? `Keep building ${b.name}` : 'Choose a coaster') : key('A', b.name) : key('A', 'Hop')); L.push(key('X', 'Build'), key('Y', 'Park book')); if (!v) L.push(key('B', 'Run')); if (b && b.broken && b.fix > 0) L.unshift(`<i class="bar"><u style="width:${b.fix * 100}%"></u></i>`); }
+    if (this.mode === 'walk') { const b = this.near, v = this.invite(), c = this.carry, j = b && b.broken ? null : this.job; if (this.yayT > 0) L.push(`<i class="ok">${this.yay}</i>`); if (c) { const h = c.kind === 'crate' ? c.b : c.home; L.push(`<i class="tip">${this.way(h.x, h.z)} ${c.kind === 'crate' ? `Take the box to the ${c.b.name}` : `Walk ${c.name} back to the family by the ${c.b.name}`}</i>`, key('A', c.kind === 'crate' ? 'Put it down' : 'Let go'), key('B', 'Run')); return say + L.join(''); } if (v) L.push(key('RB', v.kind === 'ride' ? `Ride the ${v.b.name} too` : 'Help build the track')); if (j) L.push(this.jobLine()); else if (!(v && v.kind === 'draw' && v.b === b)) L.push(b ? b.broken ? key('A', `Hold to fix the ${b.name}`) : b.type === 'coaster' && !b.open ? key('A', b.F.length + b.B.length ? `Keep building ${b.name}` : 'Choose a coaster') : key('A', b.name) : key('A', 'Hop')); L.push(key('X', 'Build'), key('Y', 'Park book')); if (!v) L.push(key('B', 'Run')); if (b && b.broken && b.fix > 0) L.unshift(`<i class="bar"><u style="width:${b.fix * 100}%"></u></i>`); else if (j && j.fix > 0) L.unshift(`<i class="bar"><u style="width:${j.fix * 100}%"></u></i>`); }
     else if (this.mode === 'place') { const c = this.chk || {}, t = this.tool, it = ITEMS[t]; L.push(t === 'clear' ? `<i class="${c.ok ? 'ok' : 'dim'}">${c.ok ? (c.path ? 'Path' : c.b.name) + (c.cost < 0 ? `: get ${money(-c.cost)} back` : '') : c.msg || ''}</i>` : `<i class="${c.ok ? 'ok' : c.quiet ? 'dim' : 'err'}">${c.ok ? `${SHAPES[this.want] && t === 'coaster' ? SHAPES[this.want].name + ' about ' + money(c.cost + SHAPES[this.want].cost) : it.name + ' ' + money(c.cost)}${this.tip ? '. ' + this.tip : ''}` : c.msg || ''}</i>`); L.push(key('A', t === 'clear' ? 'Hold to remove' : it.cat === 'path' ? 'Hold to lay path' : it.cat === 'nature' ? 'Place (or hold)' : 'Build it')); if (t !== 'path' && t !== 'clear') L.push(key('RB', 'Turn')); L.push(key('X', 'Menu'), key('B', 'Done')); return L.join(''); }
     else if (this.mode === 'draw') { const i = this.info || {}; L.push(`<i class="ok">${Math.round((i.high || 0) * 3.28)} ft up${this.end === 'F' ? `, ${Math.round((i.v || 0) * 2.24)} mph` : ''}. Spent ${money(i.cost || 0)}. About ${money(Math.round((i.home || 0) / 100) * 100)} to finish</i>`); if (!say) { const [c, t] = this.coach(); L.push(`<i class="${c}">${t}</i>`); } L.push(key('A', 'Hold to build'), key('S', '▲ climb ▼ come down'), key('B', 'Take back, money back')); if (this.end === 'F') L.push(key('X', 'Loop')); L.push(key('Y', 'Finish it')); if (!(this.mate && this.mate.mode === 'draw' && this.mate.b === this.b)) L.push(key('LB', 'Other end')); L.push(key('RB', 'Finish later')); }
     else if (this.mode === 'wait') L.push(`Waiting to get on the ${this.ride.name}…`, key('B', 'Never mind'));

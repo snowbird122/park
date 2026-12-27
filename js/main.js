@@ -1,7 +1,7 @@
 // Puts it all together: the picture, the cameras, joining in, the main loop, and the speed test.
 import * as THREE from '../lib/three.module.js';
 import { ITEMS } from './data.js';
-import { Park, money } from './sim.js';
+import { profit, Park, money } from './sim.js';
 import { View, pairOf } from './view.js';
 import { newFrame } from './rails.js';
 import { whole } from './models.js';
@@ -33,7 +33,7 @@ const G = {
   pause(v) { this.paused = v; this.toast(v ? 'The clock has stopped. You can still build' : 'The clock is going again', 'info'); },
   saved() { return this.savedO; },
   save(loud) { if (this.scene !== 'play' || this.test || this.p.closed) return; const ok = savePark(this.p); this.savedAt = ok ? performance.now() : 0; this.saveT = 0; if (loud || !ok) this.toast(ok ? 'Saved' : 'Could not save on this Xbox profile', ok ? 'good' : 'bad'); },
-  begin(o, snaps) { let p; try { p = o ? Park.load(o) : new Park(Math.random() * 1e9 | 0); if (snaps) p.snaps = snaps; } catch (e) { this.toast('That park could not be opened', 'bad'); return; } this.p = p; view.setPark(p); for (const q of this.players) q.fresh(); this.scene = 'play'; this.paused = false; this.ui.middle(null); this.ui.toasts.length = 0; for (const c of cams) c.fresh = true; this.save(); if (p.closed) return this.ui.middle('over'); if (!o) { this.toast('Welcome to your new park! Press X to build your first ride', 'goal'); } },
+  begin(o, snaps, easy) { let p; try { p = o ? Park.load(o) : new Park(Math.random() * 1e9 | 0); if (easy) p.flags.easy = 1; if (snaps) p.snaps = snaps; } catch (e) { this.toast('That park could not be opened', 'bad'); return; } this.p = p; view.setPark(p); for (const q of this.players) q.fresh(); this.scene = 'play'; this.paused = false; this.ui.middle(null); this.ui.toasts.length = 0; for (const c of cams) c.fresh = true; this.save(); if (p.closed) return this.ui.middle('over'); if (!o) { this.toast('Welcome to your new park! Press X to build your first ride', 'goal'); } },
   toTitle() { this.save(); this.calm(); this.scene = 'title'; this.savedO = store.json('save'); this.ui.middle('start'); },
   calm() { for (const q of this.players) { q.off(); q.panel = null; q.mode = 'walk'; q.y = 0; } },
   async sendPark() { this.save(); this.ui.middle('busy', { text: 'Sending your park…' }); let code = ''; try { code = await sendPark(JSON.stringify(this.p.save())); } catch (e) { } this.ui.middle('sent', { code }); },
@@ -75,7 +75,7 @@ function aim(i, kind, aspect, dt) { // eases camera i towards T
   c.pos.lerp(T.pos, k); c.at.lerp(T.at, k); c.up.lerp(T.up, k).normalize(); c.fov += (T.fov - c.fov) * k; const m = c.cam; m.aspect = aspect; m.fov = c.fov; m.up.copy(c.up); m.position.copy(c.pos); m.lookAt(c.at); m.updateProjectionMatrix(); c.x = c.at.x; c.z = c.at.z;
 }
 function solo(i, q, aspect, dt, full) { // player q's own view on camera i
-  let kind = q.mode; const side = full && q.panel ? 0.33 : 0; c0hide[i] = -1; if (q.mode === 'draw') drawCam(q, side); else if (q.mode === 'ride' && q.ride) { const m = rideCam(q); kind += m; if (m === 1) c0hide[i] = q.n; } else { const big = q.mode === 'place' && ITEMS[q.tool] ? Math.max(0, ITEMS[q.tool].h - 6) * 0.7 : 0, b = q.panel && q.panel.b; if (b && G.p.things.has(b.id)) { walkCam(b.x, b.z, 30 + b.it.h * 0.9 + b.w, full ? 0.33 : 0); T.at.y = b.it.h * 0.3; T.pos.y += b.it.h * 0.3; T.k = 5; } else walkCam(q.x, q.z, 32 + big, side); kind = b ? 'look' : 'walk'; } aim(i, kind, aspect, dt);
+  let kind = q.mode; const side = full && q.panel ? 0.33 : 0; c0hide[i] = -1; if (q.mode === 'draw') drawCam(q, side); else if (q.mode === 'ride' && q.ride) { const m = rideCam(q); kind += m; if (m === 1) c0hide[i] = q.n; } else { const big = q.mode === 'place' && ITEMS[q.tool] ? Math.max(0, ITEMS[q.tool].h - 6) * 0.7 : 0, b = q.panel && q.panel.b, f = q.frame; if (b && f) { const d = full ? Math.max(44, f.r * 2.3 + f.h * 0.7 + 14) : Math.max(50, f.r * 3.7 + 12); walkCam(f.x, f.z + (full ? 0 : d * 0.24), d, full ? 0.33 : 0); T.at.y = full ? f.h * 0.25 : 0; T.k = 3; } else if (b && G.p.things.has(b.id)) { walkCam(b.x, b.z, 30 + b.it.h * 0.9 + b.w, full ? 0.33 : 0); T.at.y = b.it.h * 0.3; T.pos.y += b.it.h * 0.3; T.k = 5; } else walkCam(q.x, q.z, 32 + big, side); kind = b ? 'look' : 'walk'; } aim(i, kind, aspect, dt);
 }
 const c0hide = [-1, -1];
 function render(dt) {
@@ -108,15 +108,15 @@ let coinT = 0, lastRed = 0;
 function events() {
   const p = G.p, E = p.events; if (!E.length) return; for (const e of E) {
     if (e.kind === 'cash') { view.coin(e.x, e.z); if (coinT <= 0) { coinT = 0.3; sound.play('coin'); } continue; } if (G.scene !== 'play' || G.test) continue;
-    if (e.kind === 'day') { const y = p.past[p.past.length - 1], v = y.gate + y.rides + y.shops + y.upkeep + y.wages + y.stock + y.interest; G.toast(`Day ${p.day}. Yesterday the park ${v >= 0 ? 'made' : 'lost'} ${money(Math.abs(v))}, not counting building and rewards`, v >= 0 ? 'good' : 'bad'); continue; }
-    if (e.text) G.toast(e.text, e.kind); sound.play({ goal: 'goal', good: 'good', bad: 'bad', red: 'alarm', closed: 'closed', no: 'no' }[e.kind] || 'move'); if (e.kind === 'goal') for (const q of G.players) if (q.joined) { view.confetti(q.x, q.y + 3, q.z, 60); q.buzz(300, 0.6); }
+    if (e.kind === 'day') { const y = p.past[p.past.length - 1], v = profit(y); G.toast(`Day ${p.day}. Yesterday the park ${v >= 0 ? 'made' : 'lost'} ${money(Math.abs(v))}, not counting building and rewards`, v >= 0 ? 'good' : 'bad'); continue; }
+    if (e.text) G.toast(e.text, e.kind); sound.play({ goal: 'goal', good: 'good', bad: 'bad', red: 'alarm', closed: 'closed', no: 'no', job: 'join' }[e.kind] || 'move'); if (e.kind === 'goal') for (const q of G.players) if (q.joined) { view.confetti(q.x, q.y + 3, q.z, 60); q.buzz(300, 0.6); }
     if (e.kind === 'closed') { G.calm(); store.set('save', JSON.stringify(p.save())); G.ui.middle('over'); }
   } E.length = 0;
 }
 function update(dt) {
   G.time += dt; if (coinT > 0) coinT -= dt; buttons(dt); const p = G.p, live = G.scene === 'play' && !G.test;
   if (live && !G.ui.mid) for (const q of G.players) if (q.joined) q.update(dt); if (!(live && (G.paused || G.ui.mid || G.players.every(q => !q.joined || q.away > 1)))) p.update(dt); if (G.p !== p) return;
-  events(); view.update(dt, performance.now()); for (const q of G.players) if (live) q.show(dt); else { view.builders[q.n].g.visible = false; view.arrow(q.n, false); view.ghost(q.n, null); view.ring(q.n, null); }
+  events(); view.update(dt, performance.now()); for (const q of G.players) if (live) q.show(dt); else { view.builders[q.n].g.visible = false; view.arrow(q.n, false); view.ghost(q.n, null); view.outline(q.n, null); view.ring(q.n, null); }
   if (p.red && live && p.red !== lastRed && (p.red % 30 === 0 || p.red <= 5)) sound.play('alarm'); lastRed = p.red;
   if (live) { G.saveT += dt; if (G.saveT > 20) G.save(); } let v = 0; for (const q of G.players) if (q.on && q.ride && q.ride.track) v = Math.max(v, q.ride.v); sound.bed('rain', view.wet * 0.1); sound.bed('crowd', Math.min(0.05, p.guests.length * 0.00025)); sound.bed('wind', v > 6 ? Math.min(0.22, (v - 6) * 0.012) : 0, 400 + v * 45); sound.bed('rumble', v > 1 ? Math.min(0.35, v * 0.016) : 0); sound.tick();
 }

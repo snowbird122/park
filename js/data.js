@@ -39,7 +39,7 @@ for (const k in ITEMS) ITEMS[k].id = k;
 export const TABS = [['ride', 'Rides'], ['path', 'Paths'], ['shop', 'Food & shops'], ['nature', 'Pretty things']];
 export const RIDE_TYPES = Object.keys(ITEMS).filter(k => ITEMS[k].cat === 'ride');
 
-export const LOAN_START = 15000, LOAN_MAX = 30000, LOAN_STEP = 1000, INTEREST = 0.02, RENT = 150; // interest and land rent, per day
+export const LOAN_START = 15000, LOAN_MAX = 30000, LOAN_STEP = 1000, INTEREST = 0.01, RENT = 150, FREE_DAYS = 3; // interest and land rent, per day. No interest for the first few days
 export const STAFF = { cleaner: { name: 'Cleaner', wage: 60, tip: 'Sweeps up litter' }, mechanic: { name: 'Mechanic', wage: 90, tip: 'Fixes broken rides' } };
 export const RED_TIME = 120; // seconds the bank gives you once you are out of cash
 export const MAX_GUESTS = 450;
@@ -54,12 +54,14 @@ export const GOALS = [
   { id: 'drink', text: 'Build a Drinks stall', pay: 150, done: p => p.has('drinks') },
   { id: 'food', text: 'Build a Burgers stall', pay: 150, done: p => p.has('burgers') },
   { id: 'loo', text: 'Build some Restrooms', pay: 150, done: p => p.has('toilets') },
+  { id: 'helper', text: 'Do 5 little jobs for your guests', pay: 250, done: p => p.flags.jobs >= 5 },
   { id: 'g40', text: 'Have 40 guests in the park', pay: 400, done: p => p.guests.length >= 40 },
-  { id: 'coaster', text: 'Finish your own roller coaster', pay: 1000, done: p => p.list.some(b => b.type === 'coaster' && b.open) },
   { id: 'together', text: 'Go on a ride yourselves', pay: 250, done: p => p.flags.rode },
   { id: 'pretty', text: 'Place 15 pretty things', pay: 300, done: p => p.list.filter(b => !b.wild && b.it.pretty).length >= 15 },
   { id: 'r3', text: 'Reach 3 stars', pay: 800, done: p => p.rating >= 60 },
+  { id: 'coaster', text: 'Build a roller coaster. A little one counts!', pay: 1000, done: p => p.list.some(b => b.type === 'coaster' && b.open) },
   { id: 'g150', text: 'Have 150 guests in the park', pay: 1200, done: p => p.guests.length >= 150 },
+  { id: 'helper2', text: 'Do 40 little jobs for your guests', pay: 800, done: p => p.flags.jobs >= 40 },
   { id: 'two', text: 'Run two roller coasters', pay: 1500, done: p => p.list.filter(b => b.type === 'coaster' && b.open).length >= 2 },
   { id: 'loan', text: 'Pay back the whole loan', pay: 2000, done: p => p.loan <= 0 },
   { id: 'r4', text: 'Reach 4 stars', pay: 2500, done: p => p.rating >= 80 },
