@@ -63,9 +63,9 @@ export class Player {
   // ---------- Fireworks ----------
   launch(b) { // start a show, or join the one that is on
     const G = this.G, p = G.p, o = this.mate; if (!p.show) { const no = p.noShow(b); if (no) return this.fail(no); if (G.paused) G.pause(false); p.startShow(b); G.sound.play('goal'); if (o && o.mode !== 'boom') G.toast(`Player ${this.n + 1} is starting the fireworks. Press RB to do them together!`, 'info'); }
-    this.off(); this.panel = null; this.carry = this.job = null; this.mode = 'boom'; this.b = b; this.wait1 = 0.35; this.shot = -9; this.aimX = this.n ? 0.3 : -0.3; const s = p.show; this.spot = [this.x, this.z]; this.x = s.x + (this.n ? 2.4 : -2.4); this.z = s.z + 5.4; this.y = 0; this.vx = this.vz = 0; this.yaw = Math.PI; this.snap = true;
+    this.off(); this.panel = null; this.carry = this.job = null; this.mode = 'boom'; this.b = b; this.wait1 = 0.35; this.shot = -9; this.aimX = this.n ? 0.3 : -0.3; const s = p.show; this.stood = [this.x, this.z]; this.x = s.x + (this.n ? 2.4 : -2.4); this.z = s.z + 5.4; this.y = 0; this.vx = this.vz = 0; this.yaw = Math.PI; this.snap = true;
   }
-  endBoom() { this.mode = 'walk'; this.b = null; [this.x, this.z] = this.spot; this.snap = true; } // back to where they stood
+  endBoom() { this.mode = 'walk'; this.b = null; [this.x, this.z] = this.stood; this.snap = true; } // back to where they stood
   boom(dt, d) {
     const G = this.G, s = G.p.show, o = this.mate; this.vx = this.vz = 0; if (!s) return this.endBoom(); if (d.hit.B) { G.sound.play('back'); return this.endBoom(); }
     this.aimX += (clamp(d.x, -1, 1) - this.aimX) * Math.min(1, dt * 7); this.aimY = d.y; this.wait1 -= dt; s.hands = Math.max(s.hands, 1); const k = d.hit.A ? 'round' : d.hit.X ? 'rain' : d.hit.Y ? 'ring' : ''; if (!k || this.wait1 > 0 || s.t > SHOW.len - 1) return;

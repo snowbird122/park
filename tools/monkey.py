@@ -22,6 +22,7 @@ with sync_playwright() as p:
     if rich: g.ev('(()=>{const p=__game.demoPark(200),o=JSON.parse(JSON.stringify(p.save()));o.cash=90000;__game.G.begin(o)})()'); g.press(0, 'A'); g.press(1, 'A')
     t = time.time(); r = None
     while time.time() - t < 50:
+        if rich: g.ev('(()=>{const G=__game.G,p=G.p;if(!p||G.scene!=="play"||p.show)return;let b=p.list.find(b=>b.type==="rockets");for(let z=2;!b&&z<40;z++)for(let x=2;!b&&x<40;x++)if(p.build("rockets",x,z,0).ok)b=p.list.find(b=>b.type==="rockets");const q=G.players[0];if(b&&!b.lifted&&q.mode==="walk"&&!q.panel){p.flags.lastShow=0;p.clock=88;p.cash+=200;q.launch(b)}})()')
         r = g.pg.evaluate(js, 1500)
         if r['bad']: break
         if r['scene'] != 'play' and not r['mid']: pass
