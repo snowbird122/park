@@ -2,7 +2,7 @@
 import * as THREE from '../lib/three.module.js';
 import { Kit, toy } from './kit.js';
 import { GW, GH, XMAX, ZMIN, ZMAX, GATE, wx, wz, ITEMS, CELL } from './data.js';
-import { PROPS, RIDES, dressed, geo, whole, turned, Builder } from './models.js';
+import { PROPS, RIDES, dressed, geo, tinted, tints, whole, turned, Builder } from './models.js';
 import { Rails } from './rails.js';
 import { rng, at } from './sim.js';
 import { held } from './jobs.js';
@@ -105,10 +105,11 @@ const SUN = new THREE.Vector3(-55, 90, 50).normalize(), SX = new THREE.Vector3(0
 class RideView {
   constructor(scene, b) {
     this.b = b; this.at = [b.x, b.z, b.rot].join(); this.r = RIDES[b.type]; this.g = new THREE.Group(); this.g.position.set(b.x, 0, b.z); this.g.rotation.y = b.rot * Math.PI / 2; scene.add(this.g); this.parts = []; this.was = b.state; this.paint = -1; this.skin();
-    for (const p of this.r.parts || []) { const n = p.n || 1, q = new THREE.InstancedMesh(p.g || (p.g = p.k().geometry()), toy, n); q.castShadow = q.receiveShadow = true; q.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, b.it.h / 2, 0), b.it.h / 2 + Math.max(b.w, b.d) * 2.4 + 4); if (p.tint) for (let i = 0; i < n; i++) q.setColorAt(i, col.set(p.tint[i % p.tint.length])); this.g.add(q); this.parts.push(q); }
+    for (const p of this.r.parts || []) { const n = p.n || 1, q = new THREE.InstancedMesh(p.g || (p.g = p.k().geometry()), toy, n); q.userData.p = p; q.castShadow = q.receiveShadow = true; q.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, b.it.h / 2, 0), b.it.h / 2 + Math.max(b.w, b.d) * 2.4 + 4); this.g.add(q); this.parts.push(q); } this.color();
     if (b.type === 'coaster') this.rails = new Rails(scene, b); this.put = (i, k, f) => { this.parts[i].setMatrixAt(k, f(m4)); };
   }
-  skin() { const b = this.b, pt = b.paint || 0, k = 's' + b.type + pt + (b.lv ? '*' + b.lv : ''); if (k === this.paint) return; this.paint = k; if (this.still) this.g.remove(this.still); this.still = new THREE.Mesh(geo(k, () => dressed(b, pt)), toy); this.still.castShadow = this.still.receiveShadow = true; this.g.add(this.still); }
+  color() { const b = this.b; this.parts.forEach((q, j) => { const p = q.userData.p, t = tints(b.type, p, b.paint); if (b.type !== 'coaster') q.geometry = tinted('p' + b.type + j, () => ({ geometry: () => p.g }), b.type, b.paint); if (p.tint) { for (let i = 0; i < q.count; i++) q.setColorAt(i, col.set(t[i % t.length])); q.instanceColor.needsUpdate = true; } }); }
+  skin() { const b = this.b, own = b.type === 'coaster', pt = b.paint || 0, k = 's' + b.type + (own ? pt : '') + (b.lv ? '*' + b.lv : ''), id = k + '~' + pt; if (id === this.paint) return; this.paint = id; if (this.still) this.g.remove(this.still); this.still = new THREE.Mesh(own ? geo(k, () => dressed(b, pt)) : tinted(k, () => dressed(b, 0), b.type, pt), toy); if (this.parts.length) this.color(); this.still.castShadow = this.still.receiveShadow = true; this.g.add(this.still); }
   update(p, now) {
     const b = this.b; if (this.was === 'run' && b.state !== 'run' && this.r.parts) b.rest = (b.rest || 0) + turned(b); this.was = b.state;
     if (this.r.pose) { this.r.pose(b, this.put); for (const q of this.parts) q.instanceMatrix.needsUpdate = true; }
@@ -143,9 +144,9 @@ export class View {
   sync(now) {
     const p = this.p; if (this.pathV !== p.pathV) { this.pathV = p.pathV; this.path.geometry.dispose(); this.path.geometry = buildPaths(p); }
     const up = this.lift.map(b => b ? b.id : 0), uk = up.join(); if (this.thingV === p.thingV && this.liftK === uk) return; this.thingV = p.thingV; this.liftK = uk; const by = {}, seen = this.seen || new Map(), next = new Map(); // which things were here last time, and how upgraded
-    for (const b of p.list) { if (up.includes(b.id)) continue; /* in someone's hands */ if (!this.fresh && (!seen.has(b.id) || b.lv && seen.get(b.id) !== b.lv)) this.pops.set(b.id, this.time); next.set(b.id, b.lv); if (RIDES[b.type]) { let r = this.rides.get(b.id); if (r && r.at !== [b.x, b.z, b.rot].join()) { r.dispose(); this.rides.delete(b.id); r = null; } if (r) r.skin(); else this.rides.set(b.id, new RideView(this.scene, b)); } else { const t = b.type + (b.lv || ''); (by[t] = by[t] || []).push(b); } } this.seen = next;
+    for (const b of p.list) { if (up.includes(b.id)) continue; /* in someone's hands */ if (!this.fresh && (!seen.has(b.id) || b.lv && seen.get(b.id) !== b.lv)) this.pops.set(b.id, this.time); next.set(b.id, b.lv); if (RIDES[b.type]) { let r = this.rides.get(b.id); if (r && r.at !== [b.x, b.z, b.rot].join()) { r.dispose(); this.rides.delete(b.id); r = null; } if (r) r.skin(); else this.rides.set(b.id, new RideView(this.scene, b)); } else { const t = b.type + (b.lv || '') + (b.paint ? '~' + b.paint : ''); (by[t] = by[t] || []).push(b); } } this.seen = next;
     for (const [id, r] of this.rides) if (!p.things.has(id) || up.includes(id)) { r.dispose(); this.rides.delete(id); }
-    for (const t in PROPS) { const l = by[t] || []; let q = this.props[t]; if (!q && !l.length) continue; if (!q || q.instanceMatrix.count < l.length) { if (q) { this.scene.remove(q); q.dispose(); } q = this.props[t] = instanced(this.scene, geo(t, PROPS[t]), l.length + 40, { cast: true, receive: true }); } q.userData.l = l; l.forEach((b, i) => q.setMatrixAt(i, this.spot(b, m4))); q.count = l.length; q.instanceMatrix.needsUpdate = true; }
+    for (const t of new Set([...Object.keys(PROPS), ...Object.keys(this.props), ...Object.keys(by)])) { const l = by[t] || []; let q = this.props[t]; if (!q && !l.length) continue; if (!q || q.instanceMatrix.count < l.length) { if (q) { this.scene.remove(q); q.dispose(); } q = this.props[t] = instanced(this.scene, tinted(t.split('~')[0], PROPS[t.split('~')[0]], l[0].type, l[0].paint), l.length + (l[0].paint ? 4 : 40), { cast: true, receive: true }); } q.userData.l = l; l.forEach((b, i) => q.setMatrixAt(i, this.spot(b, m4))); q.count = l.length; q.instanceMatrix.needsUpdate = true; }
   }
   spot(b, o) { const s = this.pops.has(b.id) ? pop((this.time - this.pops.get(b.id)) / 0.45) : 1; if (b.wild) { const h = (b.id * 7919 % 97) / 97, k = 0.85 + h * 0.5; return yawM(o, b.x + (h - 0.5) * 1.6, 0, b.z + ((h * 13 % 1) - 0.5) * 1.6, h * 30, k); } return yawM(o, b.x, 0.02, b.z, b.rot * Math.PI / 2, 0.6 + 0.4 * s, Math.max(0.01, s) * (this.dry.has(b.id) ? 0.5 : 1)); }
   wilt() { // flowers waiting for water droop and turn brown

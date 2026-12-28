@@ -188,6 +188,17 @@ export const CAR = (paint, first) => { const [a, c] = PAINT[paint], k = new Kit(
 const cache = {};
 export function geo(key, make) { return cache[key] || (cache[key] = make().geometry()); }
 // The whole thing at rest as one shape, for menu pictures and placement previews.
+// New colors for anything that is not a coaster: the main and second color of each model are swapped for a pair from PAINT.
+const SKINS = { slide: [[RED], [YEL]], carousel: [[RED, 0xffb6d2], [YEL]], teacups: [[PNK, TEAL], [YEL]], swings: [[TEAL], [PNK, YEL]], ship: [[0xb8643a, TEAL], [YEL]], wheel: [[PNK, TEAL], [YEL, 0x5a55e0]], drop: [[RED], [YEL, 0x5a55e0]], haunt: [[0x8672b8], [0x2f8f8a]], flume: [[RED, 0x9a5f35], [0xd9a86c]], train: [[RED, TEAL], [YEL]],
+  burgers: [[RED], [WHT]], drinks: [[TEAL], [WHT]], icecream: [[PNK], [WHT]], floss: [[0x7fb8ff], [WHT]], pizza: [[0x3fae5a], [WHT]], balloons: [[0x9b6bd6], [WHT]], toilets: [[0x3f8cff], [0xdff1fb]] };
+export const canPaint = t => !!SKINS[t];
+const _a = new THREE.Color();
+export function tinted(key, make, type, paint) {
+  const base = geo(key, make), to = paint && SKINS[type] && PAINT[paint - 1]; if (!to) return base;
+  return cache[key + '~' + paint] || (cache[key + '~' + paint] = (() => { const g = base.clone(), q = g.attributes.color, n = q.count; SKINS[type].forEach((from, j) => { const c = new THREE.Color(to[j]); for (const f of from) { _a.set(f); for (let i = 0; i < n; i++) { const v = base.attributes.color; if (Math.abs(v.getX(i) - _a.r) + Math.abs(v.getY(i) - _a.g) + Math.abs(v.getZ(i) - _a.b) < 0.012) q.setXYZ(i, c.r, c.g, c.b); } } }); return g; })());
+}
+export const tints = (type, p, paint) => paint && type !== 'haunt' && SKINS[type] ? PAINT[paint - 1] : p.tint;
+export const painted = b => tinted('w' + b.type, () => ({ geometry: () => whole(b.type) }), b.type, b.paint | 0);
 export function whole(type) {
   return cache['w' + type] || (cache['w' + type] = (() => {
     if (PROPS[type]) return PROPS[type]().geometry(); if (!RIDES[type]) return new Kit().box(4, 0.2, 4, 0xd9a86c, 0, 0.1, 0).box(3.5, 0.24, 3.5, 0xf6dfb4, 0, 0.11, 0).geometry();
@@ -199,15 +210,16 @@ export function whole(type) {
 export const LOOKS = {
   shirt: [0x3f8cff, 0xff6fae, 0xff5a4e, 0x3fae5a, 0x9b6bd6, 0xffa53d, 0x2f3550, 0xffffff], hatcol: [0xffc23d, 0x8fe06a, 0xff5a4e, 0x3fb7c9, 0xff7eb0, 0x5a55e0, 0xffffff, 0x2f3550],
   skin: [0xffdcc0, 0xf3c19a, 0xd99a6c, 0xa86c45, 0x74482e], hair: [0x5a3a26, 0x8a4a2a, 0xe0b04a, 0x1f1c24, 0xb8502c, 0xcfcfd6, 0xff7eb0],
-  style: ['Short', 'Pigtails', 'Long', 'Curly', 'Bun'], hat: ['Builder', 'None', 'Top hat', 'Bunny ears', 'Crown', 'Party hat', 'Flower'],
+  style: ['Short', 'Pigtails', 'Long', 'Curly', 'Bun'], hat: ['Builder', 'None', 'Top hat', 'Bunny ears', 'Crown', 'Party hat', 'Flower', 'Pirate', 'Wizard', 'Cowboy', 'Chef', 'Cat ears', 'Propeller', 'Chick'],
+  outfit: ['Plain', 'Stripes', 'Overalls', 'Dress', 'Cape', 'Star', 'Suit and tie', 'Tutu'], pants: [0x3d4a7a, 0x2a2836, 0xff5a4e, 0xf7f4ff, 0xb98a5a, 0x3fae5a, 0x9b6bd6, 0xff7eb0, 0xffc23d], face: ['Nothing', 'Glasses', 'Sunglasses', 'Mustache', 'Clown nose', 'Eye patch'],
 };
-export const LOOK_NAMES = { shirt: 'Shirt', hatcol: 'Hat color', skin: 'Skin', hair: 'Hair color', style: 'Hair', hat: 'Hat' };
-export const DEFAULT_LOOK = [{ shirt: 0, hatcol: 0, skin: 1, hair: 0, style: 0, hat: 0 }, { shirt: 1, hatcol: 1, skin: 1, hair: 1, style: 1, hat: 0 }];
+export const LOOK_NAMES = { hat: 'Hat', hatcol: 'Hat color', outfit: 'Outfit', shirt: 'Shirt color', pants: 'Second color', face: 'Face', style: 'Hair', hair: 'Hair color', skin: 'Skin' }; // in the order the menu shows them
+export const DEFAULT_LOOK = [{ shirt: 0, hatcol: 0, skin: 1, hair: 0, style: 0, hat: 0, outfit: 0, pants: 0, face: 0 }, { shirt: 1, hatcol: 1, skin: 1, hair: 1, style: 1, hat: 0, outfit: 0, pants: 0, face: 0 }];
 export class Builder {
   constructor(scene, n) { this.n = n; this.g = new THREE.Group(); this.g.visible = false; scene.add(this.g); this.walk = 0; this.dress(DEFAULT_LOOK[n]); }
   dress(look) {
     this.look = { ...look }; for (const m of [...this.g.children]) { m.geometry.dispose(); this.g.remove(m); }
-    const L = k => LOOKS[k][look[k]], shirt = L('shirt'), hat = L('hatcol'), skin = L('skin'), hair = L('hair'), st = LOOKS.style[look.style], ht = LOOKS.hat[look.hat];
+    const L = k => LOOKS[k][look[k]], shirt = L('shirt'), hat = L('hatcol'), skin = L('skin'), hair = L('hair'), st = LOOKS.style[look.style], ht = LOOKS.hat[look.hat], pants = L('pants') ?? 0x3d4a7a, of = L('outfit'), fc = L('face');
     const k = new Kit().add(new THREE.CapsuleGeometry(0.4, 0.5, 5, 14), shirt, 0, 1.05, 0).cyl(0.42, 0.42, 0.14, 0x4a3a2a, 0, 0.78, 0, {}, 14).ball(0.46, skin, 0, 2.02, 0, {}, 16).add(new THREE.SphereGeometry(0.49, 16, 8, 0, TAU, 0, 1.75), hair, 0, 2.03, -0.05, { rx: -0.45 });
     for (const x of [-1, 1]) k.ball(0.065, 0x2a2230, 0.16 * x, 2.02, 0.43, {}, 7).ball(0.07, 0xff9a9a, 0.29 * x, 1.9, 0.36, {}, 7);
     if (st === 'Pigtails') k.ball(0.2, hair, 0.46, 1.85, -0.1, {}, 9).ball(0.2, hair, -0.46, 1.85, -0.1, {}, 9); if (st === 'Long') k.add(new THREE.CapsuleGeometry(0.38, 0.55, 4, 10), hair, 0, 1.6, -0.22, { sz: 0.5 }); if (st === 'Bun') k.ball(0.24, hair, 0, 2.45, -0.38, {}, 9); if (st === 'Curly') for (let i = 0; i < 9; i++) { const t = i / 9 * TAU; k.ball(0.2, hair, Math.cos(t) * 0.4, 2.2 + Math.sin(t) * 0.12, -0.12 + Math.sin(t) * 0.32, {}, 7); }
@@ -216,8 +228,26 @@ export class Builder {
     if (ht === 'Bunny ears') for (const x of [-1, 1]) k.add(new THREE.CapsuleGeometry(0.1, 0.5, 4, 8), hat, 0.2 * x, 2.8, 0, { rz: -0.18 * x }).add(new THREE.CapsuleGeometry(0.05, 0.36, 3, 6), PNK, 0.2 * x, 2.8, 0.07, { rz: -0.18 * x });
     if (ht === 'Crown') { k.cyl(0.4, 0.38, 0.22, YEL, 0, 2.5, 0, {}, 14); for (let i = 0; i < 6; i++) k.cyl(0, 0.12, 0.26, YEL, Math.cos(i * 1.047) * 0.33, 2.7, Math.sin(i * 1.047) * 0.33, {}, 5).ball(0.05, hat, Math.cos(i * 1.047) * 0.39, 2.5, Math.sin(i * 1.047) * 0.39, {}, 5); }
     if (ht === 'Party hat') k.cyl(0.02, 0.34, 0.8, hat, 0, 2.8, 0, {}, 12).ball(0.1, WHT, 0, 3.22, 0, {}, 7).cyl(0.21, 0.24, 0.1, WHT, 0, 2.72, 0, {}, 12); if (ht === 'Flower') { for (let i = 0; i < 6; i++) k.ball(0.12, hat, 0.34 + Math.cos(i * 1.047) * 0.15, 2.38 + Math.sin(i * 1.047) * 0.15, 0.26, {}, 6); k.ball(0.09, YEL, 0.34, 2.38, 0.33, {}, 6); }
+    if (ht === 'Pirate') k.ball(0.62, hat, 0, 2.42, 0, { sy: 0.62, sz: 0.72 }, 16).cyl(0.72, 0.5, 0.16, hat, 0, 2.32, 0, { sz: 0.8 }, 16).ball(0.13, WHT, 0, 2.56, 0.42, { sz: 0.5 }, 9).box(0.42, 0.06, 0.05, WHT, 0, 2.42, 0.47, { rz: 0.35 }).box(0.42, 0.06, 0.05, WHT, 0, 2.42, 0.47, { rz: -0.35 });
+    if (ht === 'Wizard') { k.cyl(0.78, 0.8, 0.07, hat, 0, 2.34, 0, {}, 18).cyl(0.02, 0.45, 1.25, hat, 0, 2.98, -0.06, { rx: -0.12 }, 14).cyl(0.455, 0.47, 0.13, YEL, 0, 2.43, 0, {}, 14); for (const [x, y, z] of [[0.12, 2.75, 0.33], [-0.18, 2.95, 0.22], [0.08, 3.15, 0.14]]) k.ball(0.06, YEL, x, y, z, {}, 5); }
+    if (ht === 'Cowboy') k.cyl(0.86, 0.82, 0.07, hat, 0, 2.34, 0, { sz: 0.82 }, 20).box(0.12, 0.2, 0.9, hat, 0.78, 2.44, 0, { rz: -0.35 }).box(0.12, 0.2, 0.9, hat, -0.78, 2.44, 0, { rz: 0.35 }).cyl(0.34, 0.43, 0.5, hat, 0, 2.6, 0, { sz: 0.9 }, 14).cyl(0.425, 0.44, 0.11, 0x5a3820, 0, 2.43, 0, { sz: 0.9 }, 14);
+    if (ht === 'Chef') { k.cyl(0.4, 0.38, 0.4, WHT, 0, 2.5, 0, {}, 14).cyl(0.405, 0.4, 0.1, hat, 0, 2.38, 0, {}, 14).ball(0.34, WHT, 0, 2.92, 0, {}, 9); for (let i = 0; i < 5; i++) k.ball(0.27, WHT, Math.cos(i * 1.257) * 0.3, 2.82, Math.sin(i * 1.257) * 0.3, {}, 9); }
+    if (ht === 'Cat ears') for (const x of [-1, 1]) k.cyl(0, 0.2, 0.36, hat, 0.28 * x, 2.52, 0, { rz: -0.3 * x, sz: 0.6 }, 4).cyl(0, 0.11, 0.24, PNK, 0.275 * x, 2.49, 0.08, { rz: -0.3 * x, sz: 0.5 }, 4);
+    if (ht === 'Propeller') k.add(new THREE.SphereGeometry(0.52, 12, 7, 0, TAU, 0, 1.45), hat, 0, 2.14, 0).cyl(0.52, 0.55, 0.07, WHT, 0, 2.2, 0, {}, 16).box(0.5, 0.05, 0.3, WHT, 0, 2.19, 0.55).cyl(0.04, 0.04, 0.2, WHT, 0, 2.74, 0, {}, 5).box(0.5, 0.04, 0.17, RED, 0.26, 2.84, 0, { rx: 0.3 }).box(0.5, 0.04, 0.17, 0x3f8cff, -0.26, 2.84, 0, { rx: -0.3 });
+    if (ht === 'Chick') k.ball(0.32, YEL, 0, 2.66, -0.02, { sz: 1.15 }, 12).ball(0.21, YEL, 0, 2.98, 0.16, {}, 10).cyl(0, 0.08, 0.16, 0xff9240, 0, 2.95, 0.4, { rx: Math.PI / 2 }, 6).ball(0.035, 0x2a2230, 0.1, 3.03, 0.33, {}, 5).ball(0.035, 0x2a2230, -0.1, 3.03, 0.33, {}, 5).ball(0.14, 0xffe082, 0.31, 2.68, -0.05, { sx: 0.5, sz: 1.3 }, 7).ball(0.14, 0xffe082, -0.31, 2.68, -0.05, { sx: 0.5, sz: 1.3 }, 7);
+    if (of === 'Stripes') for (const y of [0.95, 1.15, 1.35]) k.cyl(0.412, 0.412, 0.09, pants === 0x3d4a7a ? WHT : pants, 0, y, 0, {}, 16);
+    if (of === 'Overalls') { k.cyl(0.42, 0.425, 0.36, pants, 0, 0.86, 0, {}, 16).box(0.46, 0.4, 0.1, pants, 0, 1.18, 0.37); for (const x of [-1, 1]) k.box(0.1, 0.5, 0.06, pants, x * 0.2, 1.42, 0.3, { rx: -0.45 }).box(0.1, 0.72, 0.06, pants, x * 0.2, 1.24, -0.39, { rx: 0.1 }).ball(0.05, YEL, x * 0.18, 1.32, 0.43, {}, 6); }
+    if (of === 'Dress') k.cyl(0.38, 0.74, 0.72, shirt, 0, 0.62, 0, {}, 18).cyl(0.75, 0.75, 0.08, pants, 0, 0.28, 0, {}, 18).cyl(0.425, 0.425, 0.12, pants, 0, 0.98, 0, {}, 16);
+    if (of === 'Tutu') { k.cyl(0.424, 0.424, 0.12, pants, 0, 0.9, 0, {}, 16); for (let i = 0; i < 12; i++) k.ball(0.2, pants, Math.cos(i * 0.5236) * 0.5, 0.76 + (i & 1) * 0.06, Math.sin(i * 0.5236) * 0.5, { sy: 0.55 }, 7); }
+    if (of === 'Cape') k.cyl(0.4, 0.74, 1.2, pants, 0, 0.93, -0.42, { sz: 0.2, rx: 0.12 }, 14).cyl(0.36, 0.42, 0.12, pants, 0, 1.54, 0, {}, 14).ball(0.08, YEL, 0, 1.5, 0.39, {}, 7);
+    if (of === 'Star') k.add(starShape(0.25), pants === 0x3d4a7a ? YEL : pants, 0, 1.15, 0.36);
+    if (of === 'Suit and tie') k.box(0.26, 0.5, 0.1, WHT, 0, 1.24, 0.345, { rx: -0.08 }).box(0.1, 0.38, 0.06, pants, 0, 1.18, 0.41, { rx: -0.08 }).box(0.13, 0.1, 0.07, pants, 0, 1.42, 0.38).box(0.09, 0.5, 0.1, shirt, 0.17, 1.24, 0.37, { rz: -0.2 }).box(0.09, 0.5, 0.1, shirt, -0.17, 1.24, 0.37, { rz: 0.2 }).ball(0.04, YEL, 0, 0.92, 0.41, {}, 5);
+    if (fc === 'Glasses') k.add(new THREE.TorusGeometry(0.13, 0.028, 6, 16), 0x2a2230, 0.17, 2.03, 0.47).add(new THREE.TorusGeometry(0.13, 0.028, 6, 16), 0x2a2230, -0.17, 2.03, 0.47).box(0.1, 0.03, 0.03, 0x2a2230, 0, 2.05, 0.49);
+    if (fc === 'Sunglasses') k.ball(0.135, 0x1d1a28, 0.17, 2.03, 0.44, { sx: 1.15, sz: 0.5, ry: 0.35 }, 10).ball(0.135, 0x1d1a28, -0.17, 2.03, 0.44, { sx: 1.15, sz: 0.5, ry: -0.35 }, 10).box(0.3, 0.05, 0.05, 0xffc23d, 0, 2.08, 0.48);
+    if (fc === 'Mustache') for (const x of [-1, 1]) k.ball(0.11, hair, 0.11 * x, 1.86, 0.45, { sx: 1.5, sy: 0.65, rz: -0.35 * x }, 8); if (fc === 'Clown nose') k.ball(0.1, RED, 0, 1.95, 0.49, {}, 10);
+    if (fc === 'Eye patch') k.ball(0.12, 0x1d1a28, 0.17, 2.03, 0.42, { sz: 0.55 }, 9).add(new THREE.TorusGeometry(0.475, 0.02, 5, 20), 0x1d1a28, 0, 2.08, 0, { rx: Math.PI / 2, rz: 0.12 });
     this.g.add(k.mesh()); const limb = (q, x, y) => { const m = q.mesh(); m.position.set(x, y, 0); this.g.add(m); return m; };
-    const arm = () => new Kit().add(new THREE.CapsuleGeometry(0.13, 0.42, 4, 9), shirt, 0, -0.25, 0).ball(0.15, skin, 0, -0.56, 0, {}, 9), leg = () => new Kit().add(new THREE.CapsuleGeometry(0.16, 0.34, 4, 9), 0x3d4a7a, 0, -0.22, 0).ball(0.18, 0x5a3a26, 0, -0.52, 0.06, { sz: 1.3, sy: 0.7 }, 9);
+    const arm = () => new Kit().add(new THREE.CapsuleGeometry(0.13, 0.42, 4, 9), shirt, 0, -0.25, 0).ball(0.15, skin, 0, -0.56, 0, {}, 9), leg = () => new Kit().add(new THREE.CapsuleGeometry(0.16, 0.34, 4, 9), pants, 0, -0.22, 0).ball(0.18, 0x5a3a26, 0, -0.52, 0.06, { sz: 1.3, sy: 0.7 }, 9);
     this.aL = limb(arm(), 0.5, 1.42); this.aR = limb(arm(), -0.5, 1.42); this.lL = limb(leg(), 0.18, 0.65); this.lR = limb(leg(), -0.18, 0.65);
   }
   pose(p, dt) { // walking, working or standing

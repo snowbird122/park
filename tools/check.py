@@ -123,6 +123,25 @@ with sync_playwright() as p:
         while book() < 24 and n < 60: n += 1; ask('paint'); ev(f'__A.askDone({K},__j)')
         g.sim(2); ok('the book fills without doubles', n == 18 and ev(f'new Set({K}.flags.stickers).size') == 24, n); ask('paint'); ev(f'__A.askDone({K},__j)'); ok('and still pays when full', book() == 24); press(0, 'Y'); ev(f'{P}[0].panel.tab=4'); g.tick(3); g.shot('full'); press(0, 'B')
         ev(f'{K}.askT=0'); g.sim(4000); ok('they come by themselves', ev(f'{K}.flags.asks') >= 25); ok('at most two', ev(f'{K}.jobs.filter(j=>j.kind==="ask").length') <= 2)
+    if PART == 'dress':  # colors, names, clothes
+        begin(); ev(f'{K}.cash=9e5;0'); put(0, -2, 40); put(1, 30, 30); place(0, 0, 'Carousel'); g.sim(2); press(0, 'A'); put(0, 0, 50, 1.57); place(0, 2, 'Burger'); g.sim(2); press(0, 'A'); press(0, 'B'); T = lambda t: f'{K}.list.find(b=>b.type==="{t}")'
+        def line(name):  # move down to a line of the open menu
+            for _ in range(20):
+                if ev(f'(()=>{{const q={P}[0],V=__game.G.ui.make(q);return (V.items[q.panel.sel].l||"").includes("{name}")}})()'): return True
+                g.nav(0, 0, 1)
+        for t, base in [('carousel', 'Carousel'), ('burgers', 'Burger')]:
+            ev(f'__game.G.ui.open({P}[0],"thing",{T(t)});0'); g.sim(1); ok(f'{t}: has colors', line('Colors')); g.shot(f'{t}0'); g.nav(0, 1, 0); g.nav(0, 1, 0); g.tick(3); ok(f'{t}: color changes', ev(f'{T(t)}.paint') == 2); g.shot(f'{t}1'); g.nav(0, -1, 0); g.nav(0, -1, 0); g.nav(0, -1, 0); ok(f'{t}: colors go round', ev(f'{T(t)}.paint') == 10); g.tick(3); g.shot(f'{t}2')
+            ok(f'{t}: has a name', line('Name')); g.nav(0, 1, 0); ok(f'{t}: ready-made name', ev(f'{T(t)}.name') .startswith('Royal ' + base), ev(f'{T(t)}.name')); g.shot(f'{t}3'); g.nav(0, -1, 0); ok(f'{t}: first name comes back', ev(f'{T(t)}.name==={T(t)}.it.name')); g.nav(0, 1, 0); press(0, 'A'); g.sim(1); ok(f'{t}: letters open', ev(f'{P}[0].panel.kind') == 'rename')
+            for _ in range(24): g.nav(0, 0, 1)
+            ev(f'{P}[0].panel.text="";{P}[0].panel.sel=0;0'); press(0, 'A'); g.nav(0, 1, 0); press(0, 'A'); g.sim(1); ok(f'{t}: big letter, then small', ev(f'{P}[0].panel.text') == 'Ab', ev(f'{P}[0].panel.text')); g.shot(f'{t}4')
+            for _ in range(30): press(0, 'A')
+            ok(f'{t}: long names stop', ev(f'{P}[0].panel.text.length') == 18); press(0, 'Y'); g.sim(1); ok(f'{t}: Y saves it, back to the ride', ev(f'{T(t)}.name') == 'A' + 'b' * 17 and ev(f'{P}[0].panel.kind') == 'thing'); g.shot(f'{t}5')
+            press(0, 'A'); ev(f'{P}[0].panel.text="<b>x";0'); press(0, 'Y'); g.sim(1); g.tick(2); ok(f'{t}: odd letters are harmless', '<b>x' in ev(f'document.body.innerText')); press(0, 'A'); press(0, 'B'); g.sim(1); ok(f'{t}: B keeps the old name', ev(f'{T(t)}.name') == '<b>x' and ev(f'{P}[0].panel.kind') == 'thing'); press(0, 'B')
+        g.sim(600); press(0, 'Y')
+        while ev(f'{P}[0].panel.tab') != 5: press(0, 'RB')
+        g.shot('you'); n = ev('Object.keys(__game.G.ui.make(__game.G.players[0]).items).length')
+        for i in range(n): g.nav(0, 1, 0); g.nav(0, 1, 0); i in (2, 5, 8) and g.shot(f'you{i}'); g.nav(0, 0, 1)
+        g.tick(3); press(0, 'B'); g.tick(5); g.shot('dressed'); ok('clothes change', ev(f'{P}[0].look.outfit') == 2 and ev(f'{P}[0].look.pants') == 2 and ev(f'{P}[0].look.face') == 2)
     if PART == 'unlock':  # things you earn with stars and stickers
         T = lambda t: f'{K}.list.find(b=>b.type==="{t}")'; begin(); names = lambda: ev('document.getElementById("p0").innerText'); g.sim(3); put(0, 0, 40); put(1, 3, 40); ev(f'{K}.cash=90000')
         def page(tab): press(0, 'X'); ev(f'{P}[0].panel.tab={tab};{P}[0].panel.sel=0'); g.tick(2); return names()

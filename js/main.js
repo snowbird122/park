@@ -4,7 +4,7 @@ import { ITEMS } from './data.js';
 import { profit, Park, money } from './sim.js';
 import { View, pairOf } from './view.js';
 import { newFrame } from './rails.js';
-import { whole } from './models.js';
+import { whole, painted, Builder } from './models.js';
 import { devices, idle, buzz } from './input.js';
 import { store, savePark, sendPark, bringPark } from './save.js';
 import { sound } from './sound.js';
@@ -17,17 +17,25 @@ const $ = id => document.getElementById(id), V3 = (x = 0, y = 0, z = 0) => new T
 // ---------- Picture ----------
 const canvas = $('view'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }), gl = renderer.getContext();
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.info.autoReset = false; renderer.setPixelRatio(1);
-const LEVELS = [1, 0.9, 0.8, 0.7]; let W = 0, H = 0, level = 0;
+const LEVELS = [1, 0.9, 0.8, 0.7]; let W = 0, H = 0, level = 0, portrait, snapAt;
 function resize() { const vw = innerWidth, vh = innerHeight; H = Math.max(360, Math.round(Math.min(1080, vh * Math.min(devicePixelRatio || 1, 2)) * LEVELS[level])); W = Math.max(320, Math.round(H * vw / Math.max(1, vh))); renderer.setSize(W, H, false); }
+const later = []; // pictures asked for by a menu: taken at the start of the next frame, in a corner that is then drawn over
 (function photos() { // menu pictures, taken with the same models as the game
   const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 4 / 3, 0.1, 400), mat = new THREE.MeshLambertMaterial({ vertexColors: true }), sun = new THREE.DirectionalLight(0xfff0d2, 2.6); s.background = new THREE.Color(0xd9f0ff); sun.position.set(-3, 6, 5); s.add(sun, new THREE.HemisphereLight(0xffffff, 0xa8d08a, 1.9)); renderer.setSize(240, 180, false); renderer.setScissorTest(false); renderer.setViewport(0, 0, 240, 180);
-  for (const k in ITEMS) { const g = whole(k), m = new THREE.Mesh(g, mat); g.computeBoundingSphere(); const c = g.boundingSphere.center, r = g.boundingSphere.radius * (k === 'drop' ? 0.55 : 1); if (k === 'drop') c.y *= 1.35; s.add(m); cam.position.set(c.x + r * 1.9, c.y + r * 1.5, c.z + r * 3.4); cam.lookAt(c); renderer.render(s, cam); pics[k] = canvas.toDataURL('image/jpeg', 0.85); s.remove(m); } mat.dispose();
+  const aim3 = (g, k) => { g.computeBoundingSphere(); const c = g.boundingSphere.center, r = g.boundingSphere.radius * (k === 'drop' ? 0.55 : 1); if (k === 'drop') c.y *= 1.35; cam.position.set(c.x + r * 1.9, c.y + r * 1.5, c.z + r * 3.4); cam.lookAt(c); };
+  for (const k in ITEMS) { const m = new THREE.Mesh(whole(k), mat); aim3(m.geometry, k); s.add(m); renderer.render(s, cam); pics[k] = canvas.toDataURL('image/jpeg', 0.85); s.remove(m); }
+  const pad = document.createElement('canvas'), ctx = pad.getContext('2d'), corner = (w, h, sc, k) => { renderer.setScissorTest(true); renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); renderer.render(sc, cam); pad.width = w; pad.height = h; ctx.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h); pics[k] = pad.toDataURL('image/jpeg', 0.9); };
+  const wait = (k, f) => { if (!later.some(l => l[0] === k)) later.push([k, f]); };
+  snapAt = b => { const k = b.type + '~' + (b.paint | 0); if (!pics[k]) wait(k, () => { const m = new THREE.Mesh(painted(b), mat); s.add(m); aim3(m.geometry, b.type); corner(240, 180, s, k); s.remove(m); }); return pics[k] || ''; }; // what a new color looks like: the panel can hide the ride itself
+  const cs = new THREE.Scene(), who = [0, 1].map(n => { const b = new Builder(cs, n); b.g.rotation.y = 0.35; return b; }); cs.background = s.background; cs.add(sun.clone(), new THREE.HemisphereLight(0xffffff, 0xa8d08a, 1.9)); // the player's own picture in the You page
+  portrait = (n, look) => wait('you' + n, () => { who.forEach((b, i) => { b.g.visible = i === n; }); who[n].dress(look); cam.position.set(0, 2.2, 8.2); cam.lookAt(0, 1.72, 0); corner(300, 330, cs, 'you' + n); });
 })();
 renderer.setScissorTest(true); addEventListener('resize', resize); resize();
 const scene = new THREE.Scene(), view = new View(scene), fr = newFrame(), fr2 = newFrame();
 
 // ---------- The game ----------
 const G = {
+  portrait, colors: b => snapAt(b),
   p: null, view, sound, players: [], scene: 'title', paused: false, time: 0, test: null, savedO: null, saveT: 0, savedAt: 0, whee: 0,
   toast(t, k) { this.ui.toast(t, k); },
   pause(v) { this.paused = v; this.toast(v ? 'The clock has stopped. You can still build' : 'The clock is going again', 'info'); },
@@ -80,7 +88,7 @@ function solo(i, q, aspect, dt, full) { // player q's own view on camera i
 }
 const c0hide = [-1, -1];
 function render(dt) {
-  renderer.shadowMap.needsUpdate = true; renderer.info.reset(); const js = G.players.filter(q => q.joined), full = W / H, t = G.test; let two = false; c0hide[0] = c0hide[1] = -1;
+  while (later.length) later.shift()[1](); renderer.shadowMap.needsUpdate = true; renderer.info.reset(); const js = G.players.filter(q => q.joined), full = W / H, t = G.test; let two = false; c0hide[0] = c0hide[1] = -1;
   if (t && !t.done) testCams(dt, full);
   else if (G.scene === 'title' || t || !js.length) { const a = G.time * 0.05; T.up.set(0, 1, 0); T.fov = 42; T.k = 3; T.pos.set(Math.sin(a) * 74, 34, 6 + Math.cos(a) * 74); T.at.set(0, 5, 4); aim(0, 'title', full, dt); }
   else if (js.length === 1) solo(0, js[0], full, dt, true);

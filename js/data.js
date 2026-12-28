@@ -61,7 +61,9 @@ export const MAX_GUESTS = 450;
 
 export const NAMES = 'Ada Alfie Amir Anya Archie Aria Ash Bea Ben Billie Bo Callum Cass Chloe Cleo Dana Dev Dot Eddie Elsie Ezra Faye Felix Finn Flo Frankie Gus Hana Hugo Ida Iris Ivy Jack Jada Jo Juno Kai Kit Lena Leo Lily Lou Luca Maya Mia Milo Nell Nico Noor Olive Omar Otis Pearl Pia Poppy Priya Quinn Rafi Remy Rosa Ruby Sam Sasha Sid Sol Suki Tess Theo Toby Uma Vera Wes Will Yara Zack Zoe'.split(' ');
 export const COASTER_NAMES = [['Wobbly', 'Thunder', 'Screaming', 'Giddy', 'Runaway', 'Golden', 'Rattling', 'Cosmic', 'Flying', 'Dizzy', 'Mighty', 'Moonlight', 'Bonkers', 'Velvet', 'Turbo'], ['Goose', 'Comet', 'Badger', 'Noodle', 'Kettle', 'Otter', 'Pickle', 'Dragonfly', 'Marmot', 'Biscuit', 'Hornet', 'Teapot', 'Llama', 'Rocket', 'Weasel']];
-export const PAINT = [[0xff5a4e, 0xffc23d], [0x3f8cff, 0xffffff], [0x9b6bd6, 0x8fe06a], [0xff7eb0, 0x3fb7c9], [0x2f3550, 0xff9240], [0x3fae5a, 0xffe082]];
+export const PAINT = [[0xff5a4e, 0xffc23d], [0x3f8cff, 0xffffff], [0x9b6bd6, 0x8fe06a], [0xff7eb0, 0x3fb7c9], [0x2f3550, 0xff9240], [0x3fae5a, 0xffe082], [0xf7f4ff, 0xff5a4e], [0xffc23d, 0x5a55e0], [0x3fb7c9, 0xfff0a0], [0x8a4a2a, 0xffdca0]];
+export const FIRST = ['Royal', 'Magic', 'Lucky', "Grandma's", 'Giggly', 'Super', 'Moonlight', "Captain's", 'Jolly', 'Golden', 'Happy', 'Tiny', 'Famous', 'Wild', 'Dreamy']; // ready-made names: one of these and what it is
+export const NAME_LEN = 18;
 
 export const TOP = 2, LIFT = 0.25; // upgrades: how many each ride and stall can have, and how much more fun each makes a ride
 // Small steps that teach the game and pay a little.
