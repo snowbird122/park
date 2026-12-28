@@ -42,7 +42,8 @@ const G = {
 };
 G.ui = new UI(G); G.players = [new Player(G, 0), new Player(G, 1)];
 G.players.forEach((q, i) => { const l = store.json('look' + i); if (l) { Object.assign(q.look, l); try { view.builders[i].dress(q.look); } catch (e) { } } }); { const s = store.json('sound'); if (s) sound.set(s[0], s[1]); }
-G.savedO = store.json('save'); function backdrop() { try { return G.savedO && !G.savedO.closed ? Park.load(G.savedO) : demoPark(220); } catch (e) { G.savedO = null; return demoPark(220); } }
+G.savedO = store.json('save'); if (G.savedO && G.savedO.ver === 1 && !store.get('small')) store.set('small', store.get('save')); // keep one copy from before the park grew
+function backdrop() { try { return G.savedO && !G.savedO.closed ? Park.load(G.savedO) : demoPark(220); } catch (e) { G.savedO = null; return demoPark(220); } }
 
 // ---------- Joining and buttons ----------
 function buttons(dt) {
@@ -90,6 +91,7 @@ function render(dt) {
     if (two) { if (!split) { const [a, b] = cams; b.pos.copy(a.pos); b.at.copy(a.at); b.up.copy(a.up); b.fov = a.fov; b.fresh = false; b.kind = ''; } solo(0, p, full / 2, dt); solo(1, q, full / 2, dt); zoom = 58; }
   }
   if (!t || t.done) split = two; $('bar').style.display = split ? 'block' : 'none'; document.body.classList.toggle('split', split);
+  view.shade((split ? cams : cams.slice(0, 1)).map(c => { const y = Math.max(8, c.pos.y), dx = c.at.x - c.pos.x, dz = c.at.z - c.pos.z, l = Math.hypot(dx, dz) || 1; return y > 60 ? [c.at.x, c.at.z] : [c.at.x + dx / l * 22, c.at.z + dz / l * 22]; }));
   if (split) { draw(0, 0, W >> 1); draw(1, W >> 1, W - (W >> 1)); } else draw(0, 0, W);
   labels();
 }

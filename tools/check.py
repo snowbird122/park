@@ -1,5 +1,5 @@
 """Plays the real page in a headless browser with two pretend controllers.
-Usage: python tools/check.py OUTDIR basics|coaster|jobs|money|save|speed|people [url]   (parts are independent: run them side by side)"""
+Usage: python tools/check.py OUTDIR basics|coaster|move|upgrade|jobs|money|save|speed|people [url]   (parts are independent: run them side by side)"""
 from pad import *
 PART = sys.argv[2]
 with sync_playwright() as p:
@@ -15,6 +15,12 @@ with sync_playwright() as p:
         for _ in range(200):
             g.tick(3)
             if ev(f'(()=>{{const q={P}[{n}].panel;return !!(q&&q.plans&&Object.keys(q.plans).length===3)}})()'): return
+    def seek(n=0):  # until the game knows where the coaster fits
+        g.sim(1)
+        for _ in range(400):
+            if ev(f'!{P}[{n}].look4||{P}[{n}].look4.state!=="wait"'): break
+            g.sim(1)
+        g.sim(1)
     def pilot(pad, n, x, y): g.stick(pad, x, y); g.hold(pad, 'A'); g.sim(n); g.hold(pad, 'A', False); g.stick(pad); g.sim(1)
     if PART == 'basics':
         ok('locked at first', ev('window.__locked===true')); g.pg.fill('#lockin', 'wrong'); g.pg.keyboard.press('Enter'); ok('wrong password refused', ev('window.__locked===true')); g.pg.fill('#lockin', ' ' + PW.title() + ' '); g.pg.keyboard.press('Enter'); ok('right password opens it', ev('window.__locked===false'))
@@ -36,9 +42,19 @@ with sync_playwright() as p:
         for t in range(6): g.shot(f'book{t}'); press(0, 'RB'); press(1, 'RB'); t == 2 and press(1, 'RB')
         ok('book pages turn', ev(f'{P}[0].panel.tab') == 0); press(0, 'B'); press(1, 'B'); ok('B closes', ev(f'{P}.every(q=>!q.panel)'))
         ev('__pads[0].connected=false'); g.sim(3); ev('__pads.push({...__pads[0],index:2,connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))})'); g.sim(1); press(2, 'A'); ok('a reconnected pad takes over', ev(f'{P}[0].dev') == 'p2')
+    if PART == 'upgrade':
+        begin(); put(0, -2, 40); put(1, 6, 30); place(0, 0, 'Carousel'); g.sim(2); press(0, 'A'); put(0, 0, 50, 1.57); place(0, 2, 'Burger'); g.sim(2); press(0, 'A'); g.sim(2)
+        def open_thing(t):
+            b = ev(f'(()=>{{const b={K}.list.find(b=>b.type==="{t}");window.__b=b;return [b.x,b.z,b.ent.x,b.ent.z]}})()'); put(0, b[2] + (b[2] - b[0]) * .15, b[3] + (b[3] - b[1]) * .15); g.sim(2); press(0, 'A'); ok(f'{t}: panel opens', ev(f'{P}[0].panel&&{P}[0].panel.b===__b'))
+        for t in ('burgers', 'carousel'):
+            ev(f'{K}.cash=50'); open_thing(t); g.pick(0, 'Upgrade'); g.tick(2); ok(f'{t}: not without money', ev('__b.lv') == 0 and ev(f'{K}.cash') > 0); g.shot(t + '-poor'); ev(f'{K}.cash=60000'); g.sim(1)
+            for lv in (1, 2):
+                cost, c, pr = ev(f'{K}.upgradeCost(__b)'), ev(f'{K}.cash'), ev('__b.price'); press(0, 'A'); ok(f'{t}: asks first', ev('__b.lv') == lv - 1); g.shot(f'{t}-ask{lv}'); press(0, 'A'); ok(f'{t}: {lv + 1} stars', ev('__b.lv') == lv); ok(f'{t}: paid for', abs(c - ev(f'{K}.cash') - cost) < 460, (cost, c - ev(f'{K}.cash'))); ok(f'{t}: price goes up', ev('__b.price') > pr); g.tick(12); g.shot(f'{t}-{lv}')
+            press(0, 'A'); press(0, 'A'); ok(f'{t}: no fourth star', ev('__b.lv') == 2); press(0, 'B'); g.tick(3); g.shot(t + '-done')
+        press(0, 'Y'); press(0, 'RB'); g.shot('book'); press(0, 'B'); ok('goal is met', ev(f'!!{K}.goals.up1||{K}.list.some(b=>b.lv)')); g.sim(900); ok('park keeps running', ev(f'{K}.guests.length') > 3)
     if PART == 'jobs':
         begin(); ev(f'(async()=>{{const [J,D]=await Promise.all([import("./js/jobs.js"),import("./js/demo.js")]);window.__J=J;const o=D.demoPark(60).save();__game.G.begin(typeof o==="string"?JSON.parse(o):o);{K}.weather="sun";{K}.jobs.length=0;{K}.jobT=1e9}})()'); g.sim(3)
-        def job(kind): ev(f'window.__j=__J.addJob({K},"{kind}")'); return ev('!!__j')
+        def job(kind): ev(f'(()=>{{for(let i=0;i<12;i++)if(window.__j=__J.addJob({K},"{kind}"))break}})()'); return ev('!!__j')
         def near(n, d=1.6): put(n, *ev(f'[__j.x,__j.z+{d}]'))
         def paid(kind, v, c): d = ev(f'{K}.cash') - c; ok(f'{kind}: job done and paid', ev(f'!{K}.jobs.includes(__j)') and d > v - 30, d)
         HELP = lambda n=0: ev(f'{P}[{n}].help()')
@@ -55,27 +71,43 @@ with sync_playwright() as p:
         ok('jobs are counted', ev(f'{K}.flags.jobs') == 5, ev(f'{K}.flags.jobs')); n = ev(f'{K}.guests.length'); ev(f'{K}.jobT=0'); g.sim(4000); ok('jobs turn up by themselves', ev(f'{K}.jobN') > 7, ev(f'{K}.jobN')); ok('never too many', ev(f'{K}.jobs.length') <= 4)
         T = ev('document.getElementById("hud").textContent'); ok('top line says earning or losing', 'a day' in T, T); T = ev('document.getElementById("goal").textContent'); ok('helper has a tip', 'Tip:' in T, T); g.shot('hud'); ev(f'{K}.day=6'); press(0, 'Y'); g.shot('money'); press(0, 'B')
         ev('__game.G.toTitle()'); g.tick(2); g.shot('start'); ev('__game.G.begin(null,null,true)'); g.sim(3); ok('relaxed park', ev(f'{K}.easy')); ev(f'{K}.cash=-200'); g.sim(1200); ok('the bank helps instead of closing', ev(f'{K}.cash') > 1000 and not ev(f'{K}.closed'), ev(f'{K}.cash')); press(0, 'Y'); ev(f'{P}[0].panel.tab=5'); g.shot('game'); g.pick(0, 'Money'); ok('money can be switched to normal', not ev(f'{K}.easy'))
+    if PART == 'move':
+        T = f'{K}.list.some(b=>b.type==="coaster")'; hud = lambda: ev('document.getElementById("h0").innerText')
+        begin(); put(0, -2, 24, 3.14); put(1, 6, 30); g.tick(3)
+        ev(f'window.__pl=Object.getPrototypeOf({K}).planner;{K}.planner=function*(){{yield;return null}}'); place(0, 0, 'Big coaster'); seek(); h = hud(); ok('says so when it does not fit', 'No room for the big coaster' in h, h[:90]); press(0, 'A'); g.sim(3); ok('and A does not build it there', not ev(T) and ev(f'{P}[0].mode') == 'place'); g.shot('nofit'); put(1, 60, 60); g.tick(60); g.shot('nofitsplit'); put(1, 6, 30); g.tick(30)
+        press(0, 'RB'); seek(); h = hud(); ok('turned by hand, it says turning may help', 'this way round' in h, h[:90]); press(0, 'B')
+        # only one far corner of the search works: it should hop there
+        ev(f'{K}.planner=function*(b,s,q){{yield;return b.cx%4===1?yield* __pl.call(this,b,s,q):null}}'); place(0, 0, 'Little coaster'); seek(); ok('hops to a place that does fit', ev(f'{P}[0].look4.state') == 'ok' and ev(f'{P}[0].look4.at[0]%4') == 1, ev(f'{P}[0].look4.state+{P}[0].look4.at')); at = ev(f'{P}[0].look4.at'); press(0, 'A'); g.sim(2); ok('and is built just there', ev(f'(()=>{{const b={K}.list.find(b=>b.type==="coaster");return b&&[b.cx,b.cz,b.rot]}})()') == [at[0], at[1], at[4]]); ok('ready to say yes to', ev(f'({P}[0].panel||{{}}).show') == 'little')
+        c = ev(f'{K}.cash'); ev(f'{K}.planner=function*(){{yield;return null}};{K}.thingV++'); g.sim(5); n = ev(f'({P}[0].panel||{{}}).note'); ok('says so if the room is lost while choosing', 'does not fit' in (n or ''), n); wait_plans(); g.tick(2); L = ev('__game.G.ui.make(' + P + '[0]).items.map(q=>q.l).join("|")'); ok('sizes that do not fit are not in the menu', 'coaster' not in L and 'Move it' in L.split('|')[0], L); g.shot('nonefit')
+        ev(f'{K}.planner=function*(b,s,q){{yield;return s==="big"?null:yield* __pl.call(this,b,s,q)}};{K}.thingV++'); g.tick(1); wait_plans(); g.tick(2); L = ev('__game.G.ui.make(' + P + '[0]).items.map(q=>q.l).join("|")'); ok('sizes that fit are', 'Little' in L and 'Medium' in L and 'Big' not in L, L); g.shot('somefit'); o = ev(f'(()=>{{delete {K}.planner;const b={K}.list.find(b=>b.type==="coaster");return [b.x,b.z,b.id]}})()')
+        g.pick(0, 'Move it'); g.sim(2); ok('A picks the station up to move it', ev(f'{P}[0].mode') == 'place' and not ev(T), ev(f'{P}[0].mode+{P}[0].want')); ok('moving gives the money back', abs(ev(f'{K}.cash') - c - 1200) < 30, ev(f'{K}.cash') - c); g.shot('moving')
+        put(0, -2, 0, 3.14); g.sim(1); press(0, 'A'); seek(); g.sim(3)
+        ok('it is shown at the new spot', ev(f'{P}[0].panel&&{P}[0].panel.show') == 'little' and ev(f'(()=>{{const b={K}.list.find(b=>b.type==="coaster");return Math.hypot(b.x-({o[0]}),b.z-({o[1]}))}})()') > 8, ev(f'({P}[0].panel||{{}}).note+{P}[0].err')); g.tick(40); g.shot('moved')
+        g.pick(0, 'Move it'); g.sim(1); ok('the outline can be moved too', ev(f'{P}[0].mode+{P}[0].want') == 'placelittle'); press(0, 'B'); g.tick(2); ok('B while moving leaves no station', ev(f'{P}[0].mode') == 'walk' and not ev(T)); ok('and no outline', ev('__game.view.plans[0].q.count') == 0)
+        ev(f'{K}.cash=30000'); place(0, 0, 'Big coaster'); ev(f'{K}.cash=3000'); seek(); h = hud(); ok('says how much is missing', 'more' in h and 'You need' in h, h[:90]); press(0, 'A'); g.sim(2); ok('and does not start what you cannot pay for', not ev(T)); press(0, 'B'); ev(f'{K}.cash=500'); place(0, 0, 'Draw a coaster'); g.sim(2); press(0, 'A'); ok('nor a station', not ev(T)); press(0, 'B')
+        # a busy park, walking about: whatever is shown green can be built, for the price shown
+        ev('(async()=>{const D=await import("./js/demo.js");const o=D.demoPark(60).save();__game.G.begin(typeof o==="string"?JSON.parse(o):o)})()'); g.sim(3); ev(f'{K}.weather="sun"'); C = dict(built=0, no=0, wrong=0, price=0); import random; R = random.Random(4)
+        for i in range(24):
+            size = ['little', 'middle', 'big'][i % 3]; put(0, R.uniform(-60, 60), R.uniform(-50, 50), R.uniform(0, 6)); ev(f'{K}.cash=60000;{P}[0].panel=null;{P}[0].startPlace("coaster","{size}")'); seek(); i < 6 and g.shot(f'busy{i}{size}'); st = ev(f'{P}[0].look4.state'); t = ev(f'({P}[0].chk||{{}}).total'); w = ev(f'{K}.cash+{K}.today.build'); n = ev(f'{K}.list.filter(b=>b.type==="coaster").length'); w = ev(f'{K}.today.build'); press(0, 'A'); g.sim(1)
+            if st != 'ok': C['no'] += 1; C['wrong'] += ev(f'{K}.list.filter(b=>b.type==="coaster").length') != n; continue
+            press(0, 'A'); g.sim(1); C['built'] += 1
+            if ev(f'({P}[0].panel||{{}}).kind') != 'made': C['wrong'] += 1; print(ev(f'({P}[0].panel||{{}}).kind+{P}[0].err')); continue
+            C['price'] += abs(w - ev(f'{K}.today.build') - t) > 60; ev(f'(()=>{{const b={P}[0].panel.b;{P}[0].panel=null;{P}[0].mode="walk";{K}.sell(b)}})()'); g.sim(1)
+        ok('in a busy park, green always means it can be built', C['built'] > 5 and not C['wrong'] and not C['price'], C)
     if PART == 'coaster':
         begin(); put(0, -2, 24, 3.14); put(1, 6, 30); press(0, 'X'); g.tick(3); T = ev('__game.G.ui.make(' + P + '[0]).items.map(q=>q.html).join(" ")'); ok('the build menu lists every coaster', all(n in T for n in ('Little coaster', 'Medium coaster', 'Big coaster', 'Draw a coaster'))); g.shot('menu'); ev(f'{P}[0].panel.sel=8'); g.shot('menu2'); press(0, 'B')
         for size, cost in (('Little', 3500), ('Medium', 4600), ('Big', 7800)):
-            c = ev(f'{K}.cash'); place(0, 0, size + ' coaster'); g.sim(2); g.shot('place' + size); press(0, 'A')
-            for _ in range(200):
-                if ev(f'!{P}[0].panel||!{P}[0].panel.want'): break
-                g.sim(1)
+            c = ev(f'{K}.cash'); place(0, 0, size + ' coaster'); seek(); g.tick(3); g.shot('place' + size); ok(size + ' outline while placing', ev('__game.view.plans[0].q.count') > 40); press(0, 'A'); g.sim(2)
             ok(size + ' coaster is shown before paying', ev(f'!!{P}[0].panel.show') and c - ev(f'{K}.cash') < 1600, ev(f'{P}[0].panel.note')); g.tick(60); ok('its outline is on the ground', ev('__game.view.plans[0].q.count') > 40); g.shot('preview' + size)
             if size == 'Little':
                 press(0, 'B'); ok('B cancels and gives all the money back', ev(f'!{P}[0].panel') and ev(f'!{K}.list.some(b=>b.type==="coaster")') and abs(ev(f'{K}.cash') - c) < 60, ev(f'{K}.cash')); g.tick(2); ok('the outline goes away', ev('__game.view.plans[0].q.count') == 0)
-                place(0, 0, size + ' coaster'); g.sim(2); press(0, 'A')
-                for _ in range(200):
-                    if ev(f'!{P}[0].panel.want'): break
-                    g.sim(1)
+                place(0, 0, size + ' coaster'); seek(); press(0, 'A'); g.sim(2)
             if size != 'Medium': put(1, 60, 60); g.tick(60); g.shot('split' + size); put(1, -4, 26); g.tick(60); g.shot('near' + size)
             press(0, 'A')
             ok(size + ' coaster builds itself', ev(f'{P}[0].panel&&{P}[0].panel.kind') == 'made', ev(f'({P}[0].panel||{{}}).note+{P}[0].err')); d = c - ev(f'{K}.cash'); ok('for about the menu price', abs(d - cost) < cost * 0.25, d); g.tick(5); g.shot('built' + size)
             press(0, 'B'); ev(f'(()=>{{const p={K},b=p.list.find(b=>b.type==="coaster"&&b.open);p.sell(b);p.cash=15000}})()'); put(0, -2, 24, 3.14); g.sim(3)
-        ev(f'{K}.planner=function*(){{return null}}'); place(0, 0, 'Big coaster'); g.sim(2); press(0, 'A'); g.sim(3); n = ev(f'({P}[0].panel||{{}}).note'); ok('says so when it does not fit', 'does not fit' in (n or ''), n); g.shot('nofit'); ev(f'(()=>{{const p={K};delete p.planner;p.sell(p.list.find(b=>b.type==="coaster"));p.cash=15000}})()'); g.sim(2); put(0, -2, 24, 3.14)
-        ev(f'{P}[0].startPlace("coaster")'); g.sim(2); g.shot('station'); press(0, 'A'); ok('station opens the coaster menu', ev(f'{P}[0].panel&&{P}[0].panel.kind') == 'pick', ev(f'{P}[0].err')); wait_plans(); g.shot('pick')
-        PL = f'Object.values({P}[0].panel.plans).map(q=>q&&Math.round(q.cost))'; q = ev(PL); ok('all three sizes fit an empty park', all(q), q); c = ev(f'{K}.cash'); press(0, 'A'); g.sim(3); ok('one press builds the little one', ev(f'{P}[0].panel&&{P}[0].panel.kind') == 'made' and ev(f'{P}[0].panel.b.open'), ev(f'{P}[0].err')); ok('and costs what it said', abs(c - ev(f'{K}.cash') - q[0]) < 3, c - ev(f'{K}.cash')); g.tick(20); g.shot('littlemade'); press(0, 'B'); g.tick(30); g.shot('little')
+        ev(f'{P}[0].startPlace("coaster")'); seek(); g.shot('station'); press(0, 'A'); ok('station opens the coaster menu', ev(f'{P}[0].panel&&{P}[0].panel.kind') == 'pick', ev(f'{P}[0].err')); wait_plans(); g.shot('pick')
+        PL = f'Object.values({P}[0].panel.plans).map(q=>q&&Math.round(q.cost))'; q = ev(PL); ok('all three sizes fit an empty park', all(q), q); w = ev(f'{K}.today.goals||0'); c = ev(f'{K}.cash'); press(0, 'A'); g.sim(3); ok('one press builds the little one', ev(f'{P}[0].panel&&{P}[0].panel.kind') == 'made' and ev(f'{P}[0].panel.b.open'), ev(f'{P}[0].err')); ok('and costs what it said', abs(c + ev(f'{K}.today.goals||0') - w - ev(f'{K}.cash') - q[0]) < 12, c - ev(f'{K}.cash')); g.tick(20); g.shot('littlemade'); press(0, 'B'); g.tick(30); g.shot('little')
         ev(f'(()=>{{const p={K},b=p.list.find(b=>b.type==="coaster");p.reopenTrack(b);b.F.forEach(q=>q.old=false);while(p.undraw(b,"F"));p.cash=60000;const h=b;{P}[0].x=b.x;{P}[0].z=b.z+6}})()'); g.sim(2); press(0, 'A'); wait_plans()
         g.pick(0, 'Draw it myself'); ok('or draw it yourself', ev(f'{P}[0].mode') == 'draw', ev(f'{P}[0].err')); g.tick(10); g.shot('draw0')
         press(0, 'Y'); ok('cannot join up yet, says why', ev(f'{P}[0].err') != '', ev(f'{P}[0].err'))

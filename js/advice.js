@@ -1,5 +1,5 @@
 // The helper: looks at the park and suggests the one most useful next step. No drawing code here.
-import { ITEMS, SHAPES, LOAN_MAX, LOAN_STEP, INTEREST } from './data.js';
+import { ITEMS, SHAPES, LOAN_MAX, LOAN_STEP, INTEREST, TOP } from './data.js';
 import { money } from './sim.js';
 const KEEP = 1500; // cash worth keeping in hand
 // About the best ticket price: a fuller park can ask more.
@@ -30,6 +30,8 @@ export function advice(p) {
   if (can) return tip('next-' + can.id, `You can afford the ${can.name} (${money(can.cost)}). A new kind of ride brings more guests`);
   const loser = rides.find(b => b.yest && b.age > 4 && b.yest.in - b.yest.out < -25); if (loser && e !== null && e < 0) return tip('loser', `The ${loser.name} lost ${money(loser.yest.out - loser.yest.in)} yesterday. Make it prettier around it, or sell it`);
   if (p.loan > 0 && !p.easy && cash > KEEP + 2 * LOAN_STEP) return tip('loan', `Pay back some of the loan. Each ${money(LOAN_STEP)} saves you ${money(LOAN_STEP * INTEREST)} every day`);
+  const up = L.filter(b => b.q && b.open && b.ent && b.lv < TOP).map(b => ({ b, c: p.upgradeCost(b) })).filter(u => cash >= u.c + KEEP).sort((a, b) => a.b.lv - b.b.lv || b.b.served - a.b.served)[0];
+  if (up && (e === null || e > 0)) return tip('up', `Upgrade the ${up.b.name} for ${money(up.c)}. Stand by it and press A. Guests like it more and pay more`);
   if (next.length) { const t = next[0]; return tip('save', `${jobs}. Save ${money(t.cost + KEEP)} to build the ${t.name} safely`); }
   if (cash > 6000) return tip('big', 'You are doing great! Try another coaster, or draw your own');
   return null;

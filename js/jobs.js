@@ -1,6 +1,6 @@
 // Little jobs for the two builders: small things to do by hand that make guests happy and pay a tip.
 // Nothing bad happens if nobody does them. No drawing code here.
-import { GW, GH, GATE, wx, wz, NAMES } from './data.js';
+import { GW, GH, XMAX, ZMIN, ZMAX, GATE, wx, wz, NAMES } from './data.js';
 export const SWEEP_TIP = 2, FIX_TIP = 50, MOST = 4;
 // pay: the tip. life: seconds before it sorts itself out. how: the first-time explanation.
 export const JOBS = {
@@ -11,7 +11,7 @@ export const JOBS = {
   child: { pay: 60, life: 140, name: 'Find the family', how: 'A child is lost! Go to them, press A, and walk them back to their family' },
 };
 const BADGES = [[5, 0], [15, 150], [30, 250], [60, 400], [100, 700]]; // extra thanks after this many jobs
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), EX = GW * 2 - 3, EZ = GH * 2 - 3;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), EX = XMAX - 3;
 
 // Pays a tip and counts the job.
 export function jobPaid(p, v, x, z, kind) {
@@ -49,7 +49,7 @@ export function jobsTick(p, dt) {
     if (j.t > j.life && !(j.fix > 0) || j.b && !p.things.has(j.b.id) || j.b && j.kind !== 'water' && !j.b.ent) { p.jobs.splice(i, 1); continue; }
     if (j.kind === 'hat') { // drifts and tumbles between gusts
       j.x += j.vx * dt; j.z += j.vz * dt; const v = Math.hypot(j.vx, j.vz), k = Math.exp(-dt * 1.3); j.vx *= k; j.vz *= k; j.spin += v * dt * 0.7; j.y = Math.min(1.2, v * 0.13) * Math.abs(Math.sin(j.t * 7)); if (j.rest > 0) j.rest -= dt; if (v < 4) pushOut(p, j);
-      if (Math.abs(j.x) > EX) { j.x = clamp(j.x, -EX, EX); j.vx *= -0.8; } if (Math.abs(j.z) > EZ) { j.z = clamp(j.z, -EZ, EZ); j.vz *= -0.8; }
+      if (Math.abs(j.x) > EX) { j.x = clamp(j.x, -EX, EX); j.vx *= -0.8; } if (j.z < ZMIN + 3 || j.z > ZMAX - 3) { j.z = clamp(j.z, ZMIN + 3, ZMAX - 3); j.vz *= -0.8; }
     }
   }
   p.jobT -= dt; if (p.jobT > 0) return; p.jobT = 14 + p.J() * 14; if (p.guests.length < 6 || p.jobs.length >= MOST) return;

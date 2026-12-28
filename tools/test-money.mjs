@@ -1,10 +1,10 @@
 // Plays the park several ways at high speed to check that money feels fair: sensible parks grow, careless ones fail.
-import { Park } from '../js/sim.js'; import { ITEMS, GW, GH, DAY } from '../js/data.js';
+import { Park } from '../js/sim.js'; import { ITEMS, GW, GH, OX, OZ, DAY } from '../js/data.js';
 const place = (p, type) => { // nearest legal spot touching a path
-  const s = []; for (const rot of [0, 1]) { const [w, d] = p.size(type, rot); for (let z = 1; z < GH - d; z++) for (let x = 1; x < GW - w; x++) s.push([Math.hypot(x + w / 2 - 18, (z + d / 2 - 26) * 1.2), x, z, rot, w, d]); } s.sort((a, b) => a[0] - b[0]);
+  const s = []; for (const rot of [0, 1]) { const [w, d] = p.size(type, rot); for (let z = 1; z < GH - d; z++) for (let x = 1; x < GW - w; x++) s.push([Math.hypot(x + w / 2 - 18 - OX, (z + d / 2 - 26 - OZ) * 1.2), x, z, rot, w, d]); } s.sort((a, b) => a[0] - b[0]);
   for (const [, x, z, rot, w, d] of s) { let t = false; for (let i = x; i < x + w; i++) if (p.grid[(z - 1) * GW + i] === -1 || p.grid[(z + d) * GW + i] === -1) t = true; for (let j = z; j < z + d; j++) if (p.grid[j * GW + x - 1] === -1 || p.grid[j * GW + x + w] === -1) t = true; if (t && p.check(type, x, z, rot).ok) return p.build(type, x, z, rot).b; } return null;
 };
-const road = (p, n = 1) => { for (const [x0, z0, x1, z1] of [[18, 23, 18, 12], [6, 17, 30, 17], [8, 24, 28, 24], [6, 10, 30, 10]].slice(0, n + 1)) { const dx = Math.sign(x1 - x0), dz = Math.sign(z1 - z0); let x = x0, z = z0; for (;;) { if (p.cash > 300) p.build('path', x, z); if (x === x1 && z === z1) break; x += dx; z += dz; } } };
+const road = (p, n = 1) => { for (const [x0, z0, x1, z1] of [[18, 23, 18, 12], [6, 17, 30, 17], [8, 24, 28, 24], [6, 10, 30, 10]].slice(0, n + 1).map(([a, b, c, d]) => [a + OX, b + OZ, c + OX, d + OZ])) { const dx = Math.sign(x1 - x0), dz = Math.sign(z1 - z0); let x = x0, z = z0; for (;;) { if (p.cash > 300) p.build('path', x, z); if (x === x1 && z === z1) break; x += dx; z += dz; } } };
 const coaster = p => { const b = place(p, 'coaster'); if (!b) return; for (const [n, x, y] of [[4, 0, 0], [34, 0, 1], [16, .6, 0], [34, 0, -1], [26, 0, .7], [22, .5, -1], [16, 0, .6], [16, .4, -1]]) for (let i = 0; i < n; i++) if (p.draw(b, 'F', x, y)) break; const w = p.finish(b); if (w) p.sell(b); return b; };
 const run = (name, seed, mins, start, each) => {
   const p = new Park(seed), mark = []; start(p); let end = 0;

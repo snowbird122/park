@@ -1,8 +1,8 @@
 // Draws the park: ground, paths, everything built, the crowd, weather and little effects.
 import * as THREE from '../lib/three.module.js';
 import { Kit, toy } from './kit.js';
-import { GW, GH, GATE, wx, wz, ITEMS, CELL } from './data.js';
-import { PROPS, RIDES, geo, whole, turned, Builder } from './models.js';
+import { GW, GH, XMAX, ZMIN, ZMAX, GATE, wx, wz, ITEMS, CELL } from './data.js';
+import { PROPS, RIDES, dressed, geo, whole, turned, Builder } from './models.js';
 import { Rails } from './rails.js';
 import { rng, at } from './sim.js';
 import { held } from './jobs.js';
@@ -69,22 +69,22 @@ class Bubbles { // camera-facing pictures
 function scenery(scene) {
   const R = rng(7), c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#86cf57'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#7dc650'; x.fillRect(0, 0, 64, 64); x.fillRect(64, 64, 64, 64);
   for (let i = 0; i < 60; i++) { x.fillStyle = R() < 0.5 ? 'rgba(255,255,220,.16)' : 'rgba(50,120,40,.16)'; x.fillRect(R() * 126, R() * 126, 2, 4); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(55, 55); t.offset.set(0.25, 0.25); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(440, 440).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: t })); ground.receiveShadow = true; scene.add(ground);
-  const far = new THREE.Mesh(new THREE.RingGeometry(200, 900, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x86c95a })); far.position.y = -0.3; scene.add(far);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(75, 75); t.offset.set(0.25, 0.25); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: t })); ground.receiveShadow = true; const mid = (ZMIN + ZMAX) / 2; ground.position.z = mid; scene.add(ground); // mid: the middle of the land
+  const far = new THREE.Mesh(new THREE.RingGeometry(280, 950, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x86c95a })); far.position.set(0, -0.3, mid); scene.add(far);
   // sky
   const sg = new THREE.SphereGeometry(850, 24, 14), sc = new Float32Array(sg.attributes.position.count * 3), a = new THREE.Color(0xd8f1ff), b = new THREE.Color(0x4fa9ee); for (let i = 0; i < sg.attributes.position.count; i++) { const h = Math.pow(Math.max(0, sg.attributes.position.getY(i) / 850), 0.55); col.copy(a).lerp(b, h); sc.set([col.r, col.g, col.b], i * 3); } sg.setAttribute('color', new THREE.BufferAttribute(sc, 3));
   const sky = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); sky.renderOrder = -1; scene.add(sky);
-  const hills = new Kit(); for (let i = 0; i < 26; i++) { const n = i / 26 * TAU, d = 235 + R() * 90, s = 50 + R() * 55; hills.ball(1, [0x79bf5c, 0x6bb35a, 0x8ccb62][i % 3], Math.cos(n) * d, -8, Math.sin(n) * d, { sx: s, sy: 18 + R() * 32, sz: s }, 14); } scene.add(hills.mesh({ cast: false, receive: false }));
+  const hills = new Kit(); for (let i = 0; i < 26; i++) { const n = i / 26 * TAU, d = 305 + R() * 90, s = 50 + R() * 55; hills.ball(1, [0x79bf5c, 0x6bb35a, 0x8ccb62][i % 3], Math.cos(n) * d, -8, mid + Math.sin(n) * d, { sx: s, sy: 18 + R() * 32, sz: s }, 14); } scene.add(hills.mesh({ cast: false, receive: false }));
   const cl = new Kit(); for (let i = 0; i < 15; i++) { const n = R() * TAU, d = 190 + R() * 260, y = 95 + R() * 70, px = Math.cos(n) * d, pz = Math.sin(n) * d; for (let k = 0; k < 5; k++) cl.ball(9 + R() * 9, 0xffffff, px + (k - 2) * 12, y + R() * 5, pz + R() * 8, { sy: 0.65 }, 9); }
   const clouds = cl.mesh({ cast: false, receive: false, material: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x9fb4c8, fog: false }) }); scene.add(clouds);
   // fence, gate and the road in
-  const X = GW * 2 + 0.6, Z = GH * 2 + 0.6, k = new Kit(); const rail = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0), n = Math.round(L / 4), al = x1 !== x0; for (let i = 0; i <= n; i++) k.box(0.24, 1.1, 0.24, 0xffffff, x0 + (x1 - x0) * i / n, 0.55, z0 + (z1 - z0) * i / n); for (const y of [0.45, 0.85]) k.box(al ? L : 0.12, 0.14, al ? 0.12 : L, 0xfff3dc, (x0 + x1) / 2, y, (z0 + z1) / 2); };
-  rail(-X, -Z, X, -Z); rail(-X, -Z, -X, Z); rail(X, -Z, X, Z); rail(-X, Z, -5.5, Z); rail(5.5, Z, X, Z);
+  const X = XMAX + 0.6, B = ZMIN - 0.6, Z = ZMAX + 0.6, k = new Kit(); const rail = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0), n = Math.round(L / 4), al = x1 !== x0; for (let i = 0; i <= n; i++) k.box(0.24, 1.1, 0.24, 0xffffff, x0 + (x1 - x0) * i / n, 0.55, z0 + (z1 - z0) * i / n); for (const y of [0.45, 0.85]) k.box(al ? L : 0.12, 0.14, al ? 0.12 : L, 0xfff3dc, (x0 + x1) / 2, y, (z0 + z1) / 2); };
+  rail(-X, B, X, B); rail(-X, B, -X, Z); rail(X, B, X, Z); rail(-X, Z, -5.5, Z); rail(5.5, Z, X, Z);
   for (const s of [-1, 1]) k.cyl(1.5, 1.7, 8, 0xffb3d1, s * 4.6, 4, 66.6, {}, 16).cyl(1.75, 1.75, 0.5, 0xffffff, s * 4.6, 8, 66.6, {}, 16).cyl(0, 1.9, 3.4, 0x9b6bd6, s * 4.6, 9.9, 66.6, {}, 16).ball(0.35, 0xffc23d, s * 4.6, 11.7, 66.6).cyl(0.05, 0.05, 1.6, 0xffffff, s * 4.6, 12.4, 66.6, {}, 5).box(1.1, 0.6, 0.06, 0xff5a4e, s * 4.6 + 0.55, 12.8, 66.6).box(0.9, 1.6, 0.2, 0x5a55e0, s * 4.6, 4.8, 65);
   k.box(7.6, 1.9, 0.5, 0xffc23d, 0, 6.6, 66.6).box(7, 1.3, 0.6, 0xff5a4e, 0, 6.6, 66.6); for (let i = 0; i < 9; i++) k.ball(0.17, 0xffffff, -3.4 + i * 0.85, 7.75, 66.6, {}, 6);
   k.box(4, 0.1, 70, 0xf6dfb4, 0, 0.02, 101).box(0.35, 0.16, 70, 0xd9a86c, -2.1, 0.05, 101).box(0.35, 0.16, 70, 0xd9a86c, 2.1, 0.05, 101); scene.add(k.mesh());
-  const tr = instanced(scene, geo('tree', PROPS.tree), 150, {}), pi = instanced(scene, geo('pine', PROPS.pine), 150, {}); for (let i = 0; i < 260; i++) { const n = R() * TAU, d = 1.14 + R() * 1.1, px = Math.cos(n) * d * 105, pz = Math.sin(n) * d * 98; if (Math.abs(px) < 80 && Math.abs(pz) < 72 || Math.abs(px) < 7 && pz > 0) continue; const q = R() < 0.5 ? tr : pi; if (q.count < 150) q.setMatrixAt(q.count++, yawM(m4, px, 0, pz, R() * TAU, 0.9 + R() * 0.7)); }
+  const tr = instanced(scene, geo('tree', PROPS.tree), 200, {}), pi = instanced(scene, geo('pine', PROPS.pine), 200, {}); for (let i = 0; i < 380; i++) { const n = R() * TAU, d = 1.1 + R() * 0.95, px = Math.cos(n) * d * 145, pz = mid + Math.sin(n) * d * 130; if (Math.abs(px) < X + 5 && pz > B - 5 && pz < Z + 5 || Math.abs(px) < 7 && pz > 0) continue; const q = R() < 0.5 ? tr : pi; if (q.count < 200) q.setMatrixAt(q.count++, yawM(m4, px, 0, pz, R() * TAU, 0.9 + R() * 0.7)); }
   return { sky, clouds, ground };
 }
 function buildPaths(p) {
@@ -99,13 +99,14 @@ function buildPaths(p) {
 }
 
 // ---------- One ride ----------
+const SUN = new THREE.Vector3(-55, 90, 50).normalize(), SX = new THREE.Vector3(0, 1, 0).cross(SUN).normalize(), SY = SUN.clone().cross(SX); // towards the sun, and across its view
 class RideView {
   constructor(scene, b) {
     this.b = b; this.r = RIDES[b.type]; this.g = new THREE.Group(); this.g.position.set(b.x, 0, b.z); this.g.rotation.y = b.rot * Math.PI / 2; scene.add(this.g); this.parts = []; this.was = b.state; this.paint = -1; this.skin();
-    for (const p of this.r.parts || []) { const n = p.n || 1, q = new THREE.InstancedMesh(p.g || (p.g = p.k().geometry()), toy, n); q.castShadow = q.receiveShadow = true; q.frustumCulled = false; if (p.tint) for (let i = 0; i < n; i++) q.setColorAt(i, col.set(p.tint[i % p.tint.length])); this.g.add(q); this.parts.push(q); }
+    for (const p of this.r.parts || []) { const n = p.n || 1, q = new THREE.InstancedMesh(p.g || (p.g = p.k().geometry()), toy, n); q.castShadow = q.receiveShadow = true; q.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, b.it.h / 2, 0), b.it.h / 2 + Math.max(b.w, b.d) * 2.4 + 4); if (p.tint) for (let i = 0; i < n; i++) q.setColorAt(i, col.set(p.tint[i % p.tint.length])); this.g.add(q); this.parts.push(q); }
     if (b.type === 'coaster') this.rails = new Rails(scene, b); this.put = (i, k, f) => { this.parts[i].setMatrixAt(k, f(m4)); };
   }
-  skin() { const b = this.b, pt = b.paint || 0; if (pt === this.paint) return; this.paint = pt; if (this.still) this.g.remove(this.still); this.still = new THREE.Mesh(geo('s' + b.type + pt, () => this.r.still(pt)), toy); this.still.castShadow = this.still.receiveShadow = true; this.g.add(this.still); }
+  skin() { const b = this.b, pt = b.paint || 0, k = 's' + b.type + pt + (b.lv ? '*' + b.lv : ''); if (k === this.paint) return; this.paint = k; if (this.still) this.g.remove(this.still); this.still = new THREE.Mesh(geo(k, () => dressed(b, pt)), toy); this.still.castShadow = this.still.receiveShadow = true; this.g.add(this.still); }
   update(p, now) {
     const b = this.b; if (this.was === 'run' && b.state !== 'run' && this.r.parts) b.rest = (b.rest || 0) + turned(b); this.was = b.state;
     if (this.r.pose) { this.r.pose(b, this.put); for (const q of this.parts) q.instanceMatrix.needsUpdate = true; }
@@ -118,7 +119,7 @@ class RideView {
 export class View {
   constructor(scene) {
     this.scene = scene; this.world = scenery(scene); this.time = 0; this.riding = [null, null]; this.wet = 0;
-    this.hemi = new THREE.HemisphereLight(0xe6f6ff, 0x8fbf6a, 1.75); this.sun = new THREE.DirectionalLight(0xfff0d2, 2.5); this.sun.position.set(-55, 90, 50); this.sun.castShadow = true; const s = this.sun.shadow; s.mapSize.set(2048, 2048); Object.assign(s.camera, { left: -88, right: 88, top: 85, bottom: -85, near: 5, far: 230 }); s.bias = -0.0006; s.normalBias = 0.12; scene.add(this.hemi, this.sun); scene.fog = new THREE.Fog(0xd8f1ff, 150, 560); scene.background = new THREE.Color(0xd8f1ff);
+    this.hemi = new THREE.HemisphereLight(0xe6f6ff, 0x8fbf6a, 1.75); this.sun = new THREE.DirectionalLight(0xfff0d2, 2.5); this.sun.position.set(-55, 90, 50); this.sun.castShadow = true; const s = this.sun.shadow; s.mapSize.set(2048, 2048); s.normalBias = 0.12; scene.add(this.hemi, this.sun, this.sun.target); this.shade([[0, 0]]); scene.fog = new THREE.Fog(0xd8f1ff, 150, 560); scene.background = new THREE.Color(0xd8f1ff);
     this.path = new THREE.Mesh(new THREE.BufferGeometry(), toy); this.path.receiveShadow = true; this.path.frustumCulled = false; scene.add(this.path); this.props = {}; this.rides = new Map(); this.pops = new Map();
     const cap = (r, h, a, b) => new THREE.CapsuleGeometry(r, h, a, b), G = { body: cap(0.3, 0.42, 3, 9).translate(0, 0.86, 0), head: new THREE.SphereGeometry(0.31, 11, 8).translate(0, 1.6, 0), hair: new THREE.SphereGeometry(0.335, 11, 5, 0, TAU, 0, Math.PI * 0.52).rotateX(-0.35).translate(0, 1.63, -0.02), legL: cap(0.11, 0.32, 2, 6).translate(0, -0.22, 0), legR: cap(0.11, 0.32, 2, 6).translate(0, -0.22, 0) };
     this.crowd = {}; for (const k in G) { this.crowd[k] = instanced(scene, G[k], MAXP, { mat: plain, cast: k === 'body', receive: k === 'body', moving: true }); this.crowd[k].setColorAt(0, col.set(0xffffff)); } this.who = new Array(MAXP).fill(null);
@@ -139,8 +140,8 @@ export class View {
   setPark(p) { this.p = p; for (const r of this.rides.values()) r.dispose(); this.rides.clear(); this.pops.clear(); this.pathV = this.thingV = -1; this.fresh = true; this.who.fill(null); this.coins.length = this.dots.length = 0; this.riding = [null, null]; this.sync(0); this.fresh = false; }
   sync(now) {
     const p = this.p; if (this.pathV !== p.pathV) { this.pathV = p.pathV; this.path.geometry.dispose(); this.path.geometry = buildPaths(p); }
-    if (this.thingV === p.thingV) return; this.thingV = p.thingV; const by = {}, seen = this.seen || new Set(), next = new Set();
-    for (const b of p.list) { next.add(b.id); if (!this.fresh && !seen.has(b.id)) this.pops.set(b.id, this.time); if (RIDES[b.type]) { if (!this.rides.has(b.id)) this.rides.set(b.id, new RideView(this.scene, b)); } else (by[b.type] = by[b.type] || []).push(b); } this.seen = next;
+    if (this.thingV === p.thingV) return; this.thingV = p.thingV; const by = {}, seen = this.seen || new Map(), next = new Map(); // which things were here last time, and how upgraded
+    for (const b of p.list) { if (!this.fresh && (!seen.has(b.id) || b.lv && seen.get(b.id) !== b.lv)) this.pops.set(b.id, this.time); next.set(b.id, b.lv); if (RIDES[b.type]) { const r = this.rides.get(b.id); if (r) r.skin(); else this.rides.set(b.id, new RideView(this.scene, b)); } else { const t = b.type + (b.lv || ''); (by[t] = by[t] || []).push(b); } } this.seen = next;
     for (const [id, r] of this.rides) if (!p.things.has(id)) { r.dispose(); this.rides.delete(id); }
     for (const t in PROPS) { const l = by[t] || []; let q = this.props[t]; if (!q && !l.length) continue; if (!q || q.instanceMatrix.count < l.length) { if (q) { this.scene.remove(q); q.dispose(); } q = this.props[t] = instanced(this.scene, geo(t, PROPS[t]), l.length + 40, { cast: true, receive: true }); } q.userData.l = l; l.forEach((b, i) => q.setMatrixAt(i, this.spot(b, m4))); q.count = l.length; q.instanceMatrix.needsUpdate = true; }
   }
@@ -195,7 +196,7 @@ export class View {
   // Placing preview for player n. type null hides it.
   ghost(n, type, x, z, w, d, rot, ok, front) {
     const h = this.ghosts[n]; h.g.visible = !!type; if (!type) return; if (h.type !== type) { h.type = type; h.shape.visible = type !== 'clear' && type !== 'path'; if (h.shape.visible) h.shape.geometry = whole(type); }
-    h.g.position.set(x, 0.1, z); h.plate.scale.set(w * CELL, 1, d * CELL); h.plate.material.color.set(type === 'clear' ? (ok ? 0xffa53d : 0xbbbbbb) : ok ? 0x7fe05a : 0xff4a3d); h.shape.rotation.y = rot * Math.PI / 2; h.shape.material.color.set(ok ? 0xffffff : 0xff9a90); h.arrow.visible = !!front; const a = rot * Math.PI / 2, L = (rot & 1 ? w : d) * 2 + 1.2; h.arrow.position.set(Math.sin(a) * L, 0.1, Math.cos(a) * L); h.arrow.rotation.y = a;
+    h.g.position.set(x, 0.1, z); h.plate.scale.set(w * CELL, 1, d * CELL); h.plate.material.color.set(type === 'clear' ? (ok ? 0xffa53d : 0xbbbbbb) : ok === 'wait' ? 0xe8e4d8 : ok ? 0x7fe05a : 0xff4a3d); h.shape.rotation.y = rot * Math.PI / 2; h.shape.material.color.set(ok ? 0xffffff : 0xff9a90); h.arrow.visible = !!front; const a = rot * Math.PI / 2, L = (rot & 1 ? w : d) * 2 + 1.2; h.arrow.position.set(Math.sin(a) * L, 0.1, Math.cos(a) * L); h.arrow.rotation.y = a;
   }
   // The outline of a ready-made coaster before it is paid for. Returns its middle and size; plan null hides it.
   outline(n, plan, ok) {
@@ -208,6 +209,13 @@ export class View {
   arrow(n, on, x, y, z, big = 1) { const a = this.arrows[n]; a.visible = on; if (on) { a.position.set(x, y + 3.6 + Math.sin(this.time * 4) * 0.12, z); a.rotation.y = this.time * 1.5; a.scale.setScalar(big); } }
   seat(b, i, o) { const r = this.rides.get(b.id); return r ? r.seat(i, o) : null; }
   // Call before drawing with each camera.
+  // Sun shadows cover the land around the spots being looked at, and only stretch when two players are far apart.
+  shade(at) {
+    let x = 0, z = 0, d = 0; for (const [a, b] of at) { x += a / at.length; z += b / at.length; } for (const [a, b] of at) d = Math.max(d, Math.hypot(a - x, b - z));
+    const h = 88 + Math.ceil(Math.max(0, d - 12) / 16) * 16, s = this.sun.shadow, c = s.camera, t = h * 2 / 2048, D = 1.35 * h + 5; if (h !== this.reach) { this.reach = h; Object.assign(c, { left: -h, right: h, top: h, bottom: -h, near: 1, far: D * 2 }); s.bias = -0.14 / (D * 2); c.updateProjectionMatrix(); }
+    const u = SX.x * x + SX.z * z, v = SY.x * x + SY.z * z, du = Math.round(u / t) * t - u, dv = Math.round(v / t) * t - v; // whole shadow dots only, so edges do not crawl
+    this.sun.target.position.set(x, 0, z).addScaledVector(SX, du).addScaledVector(SY, dv); this.sun.position.copy(this.sun.target.position).addScaledVector(SUN, D);
+  }
   before(cam, height, fx, fz) { this.bub.mat.uniforms.vh.value = height; this.rain.position.x = fx; this.rain.position.z = fz; this.world.sky.position.set(cam.position.x, 0, cam.position.z); }
 }
 function put(m, o, c, s, k, x, y, z) { m[o] = c; m[o + 1] = 0; m[o + 2] = -s; m[o + 4] = 0; m[o + 5] = k; m[o + 6] = 0; m[o + 8] = s; m[o + 9] = 0; m[o + 10] = c; m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1; }

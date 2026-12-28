@@ -14,11 +14,11 @@ const TUBES = [[0.62, 0, 0.12, 0], [-0.62, 0, 0.12, 0], [0, -0.42, 0.2, 1]], SEG
 export class Rails {
   constructor(scene, b) {
     this.b = b; this.g = new THREE.Group(); scene.add(this.g); this.sig = ''; this.at = 0;
-    this.tube = new THREE.Mesh(new THREE.BufferGeometry(), toy); this.tube.castShadow = this.tube.receiveShadow = true; this.tube.frustumCulled = false; this.g.add(this.tube);
+    this.tube = new THREE.Mesh(new THREE.BufferGeometry(), toy); this.tube.castShadow = this.tube.receiveShadow = true; this.ball = new THREE.Sphere(); this.g.add(this.tube); // ball: holds the whole track, so it is skipped when out of sight
     this.cars = [];
   }
   inst(name, make, n) { // an instanced mesh that grows when needed
-    let q = this[name]; if (!q || q.instanceMatrix.count < n) { if (q) { this.g.remove(q); q.dispose(); } q = this[name] = new THREE.InstancedMesh(geo(name, make), toy, Math.ceil(n * 1.3) + 40); q.castShadow = q.receiveShadow = true; q.frustumCulled = false; this.g.add(q); } q.count = n; return q;
+    let q = this[name]; if (!q || q.instanceMatrix.count < n) { if (q) { this.g.remove(q); q.dispose(); } q = this[name] = new THREE.InstancedMesh(geo(name, make), toy, Math.ceil(n * 1.3) + 40); q.castShadow = q.receiveShadow = true; q.boundingSphere = this.ball; this.g.add(q); } q.count = n; return q;
   }
   sync(p, now) {
     const b = this.b, sig = `${b.F.length},${b.B.length},${b.L.length},${b.paint},${!!b.track}`; if (sig === this.sig || (now - this.at < 90 && !b.track)) return; this.sig = sig; this.at = now;
@@ -36,7 +36,7 @@ export class Rails {
       for (let s = 0; s < t.length; s += 1.35) ties.push([t, s, t.chain[Math.min(t.count - 1, Math.floor(s / t.step))]]);
       for (let s = 3; s < t.length; s += 5.5) { const q = t.P[Math.min(t.count - 1, Math.round(s / t.step))]; if (q.y < 2.3 || Math.abs(q.p) > 1.25) continue; if (this.clear(p, t.P, q)) posts.push(q); }
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P.subarray(0, v * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(Q.subarray(0, v * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(C.subarray(0, v * 3), 3)); g.setIndex(new THREE.BufferAttribute(I.subarray(0, ii), 1)); this.tube.geometry.dispose(); this.tube.geometry = g;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P.subarray(0, v * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(Q.subarray(0, v * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(C.subarray(0, v * 3), 3)); g.setIndex(new THREE.BufferAttribute(I.subarray(0, ii), 1)); this.tube.geometry.dispose(); this.tube.geometry = g; g.computeBoundingSphere(); this.ball.copy(g.boundingSphere); this.ball.radius += 3; this.ball.center.y /= 2; this.ball.radius += this.ball.center.y;
     const T = this.inst('tie', () => new Kit().box(1.35, 0.09, 0.22, 0xffffff, 0, -0.1, 0).box(0.13, 0.36, 0.13, 0xffffff, 0, -0.26, 0), ties.length); ties.forEach(([t, s, ch], i) => { t.frame(s, f); T.setMatrixAt(i, basis(m, f)); T.setColorAt(i, col.set(ch ? 0x4a4560 : 0xfff3d6)); }); T.instanceMatrix.needsUpdate = true; if (T.instanceColor) T.instanceColor.needsUpdate = true;
     const S = this.inst('post', () => new Kit().cyl(0.17, 0.2, 1, 0xf7f7ff, 0, 0.5, 0, {}, 7), posts.length), F = this.inst('foot', () => new Kit().cyl(0.5, 0.6, 0.25, 0xb9c0cf, 0, 0.12, 0, {}, 9), posts.length); posts.forEach((q, i) => { S.setMatrixAt(i, m.makeScale(1, q.y - 0.5, 1).setPosition(q.x, 0, q.z)); F.setMatrixAt(i, m.makeTranslation(q.x, 0, q.z)); }); S.instanceMatrix.needsUpdate = F.instanceMatrix.needsUpdate = true;
     // Train

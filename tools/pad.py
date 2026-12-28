@@ -21,7 +21,7 @@ class Game:
         s.open()
     def open(s):
         pg = s.pg = s.ctx.new_page(); pg.set_default_timeout(120000); pg.on('pageerror', lambda e: s.errors.append(str(e) + ' ' + str(getattr(e, 'stack', ''))[:300])); pg.on('console', lambda m: s.errors.append(m.text) if m.type in ('error', 'warning') and 'GPU stall' not in m.text and 'favicon' not in m.text else None)
-        pg.add_init_script(PADS); pg.goto(s.url); pg.wait_for_function('window.__ready'); s.ev('__game.pause(true);__game.auto.on=false')
+        pg.add_init_script(PADS); pg.goto(s.url); pg.wait_for_function('window.__ready',timeout=60000); s.ev('__game.pause(true);__game.auto.on=false')
     def unlock(s): s.pg.fill('#lockin', PW); s.pg.keyboard.press('Enter'); s.tick(1)
     def ev(s, js): return s.pg.evaluate(js)
     def tick(s, n=1, ms=33): s.ev(f'(()=>{{for(let i=0;i<{n};i++)__game.tick({ms})}})()')           # with drawing

@@ -35,6 +35,30 @@ export const PROPS = {
   fountain: () => new Kit().cyl(3.4, 3.7, 0.8, 0xe8e2f2, 0, 0.4, 0, {}, 24).cyl(2.95, 2.95, 0.1, 0x55c8ee, 0, 0.81, 0, {}, 24).cyl(0.45, 0.7, 2, 0xe8e2f2, 0, 1.4, 0).cyl(1.5, 0.45, 0.45, 0xe8e2f2, 0, 2.5, 0, {}, 18).cyl(1.3, 1.3, 0.08, 0x8fe0f7, 0, 2.74, 0, {}, 18).ball(0.4, YEL, 0, 3.1, 0),
 };
 
+// ---------- Upgrades: extra trimmings for two and three stars ----------
+const GOLD = 0xffcf3a, GLOW = 0xfff6c4, FLAGS = [RED, YEL, TEAL, PNK, BLU];
+const starShape = r => { const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * TAU + Math.PI / 2, q = i & 1 ? r * 0.45 : r; s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * q, Math.sin(a) * q); } s.closePath(); return new THREE.ExtrudeGeometry(s, { depth: r * 0.3, bevelEnabled: false }); };
+const flag = (k, x, y, z, c, s = 1) => k.cyl(0.05, 0.05, 1.1 * s, WHT, x, y + 0.55 * s, z, {}, 5).cyl(0, 0.24 * s, 0.75 * s, c, x + 0.38 * s, y + 0.86 * s, z, { rz: -Math.PI / 2, sz: 0.25 }, 4);
+const planter = (k, x, z, w = 0.9) => { k.box(w, 0.42, 0.5, WOOD, x, 0.26, z); for (let i = 0; i < 3; i++) k.ball(0.2, FLAGS[(i + (x > 0 ? 1 : 3)) % 5], x + (i - 1) * w * 0.31, 0.6, z, {}, 7); return k; };
+function dressStall(k, lv) {
+  const top = k.top || 3.1; k.box(3.95, 0.14, 0.14, GOLD, 0, top - 0.12, k.top ? 1.14 : 1.12);
+  for (let i = 0; i < 7; i++) k.ball(0.14, i & 1 && lv > 1 ? 0xffa0c8 : GLOW, -1.8 + i * 0.6, top - 0.3, 1.2, {}, 7); planter(k, -1.35, 1.35); planter(k, 1.35, 1.35);
+  for (const x of [-1.7, 1.7]) flag(k, x, 3.2, -1.3, x > 0 ? YEL : TEAL, lv > 1 ? 1.5 : 1.1); if (lv < 2) return k;
+  k.box(3.96, 0.2, 0.16, GOLD, 0, 0.12, 1.9).box(3.96, 0.2, 0.16, GOLD, 0, 0.12, -1.9).box(0.16, 0.2, 3.96, GOLD, 1.9, 0.12, 0).box(0.16, 0.2, 3.96, GOLD, -1.9, 0.12, 0);
+  k.cyl(1.4, 1.4, 0.2, k.col || PNK, 0, 5, -1.25, { rx: Math.PI / 2 }, 24).cyl(1.55, 1.55, 0.14, GOLD, 0, 5, -1.32, { rx: Math.PI / 2 }, 24); // a lit-up round sign behind the big food
+  for (let i = 0; i < 12; i++) k.ball(0.13, GLOW, Math.cos(i / 12 * TAU) * 1.42, 5 + Math.sin(i / 12 * TAU) * 1.42, -1.12, {}, 6); return k.add(starShape(0.5), GOLD, 0, 6.75, -1.4);
+}
+function dressRide(k, b, lv) { // corner posts, strings of lights and flags, all outside anything that moves
+  const X = b.w * 2 - 0.4, Z = b.d * 2 - 0.4, H = lv > 1 ? 4.6 : 3.7, c = lv > 1 ? GOLD : WHT;
+  for (const s of [-1, 1]) { k.box(X * 2, 0.2, 0.22, GOLD, 0, 0.12, s * (Z + 0.2)); if (b.d > 2 || b.w < 3) k.box(0.22, 0.2, Z * 2, GOLD, s * (X + 0.2), 0.12, 0); }
+  for (const x of [-X, X]) for (const z of [-Z, Z]) { k.cyl(0.1, 0.15, H, c, x, H / 2, z, {}, 7).cyl(0.3, 0.34, 0.3, GOLD, x, 0.15, z, {}, 8).ball(0.26, lv > 1 ? GLOW : GOLD, x, H + 0.1, z, {}, 9); flag(k, x, H + 0.2, z, FLAGS[(x > 0) + (z > 0) * 2], lv > 1 ? 1.5 : 1.1); if (lv > 1) planter(k, x - Math.sign(x) * 0.95, z, 1); }
+  const line = (x0, z0, x1, z1) => { const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / (lv > 1 ? 0.75 : 1.1)), p = i => { const t = i / n; return [x0 + (x1 - x0) * t, H - 0.1 - Math.sin(t * Math.PI) * 0.7, z0 + (z1 - z0) * t]; }; for (let i = 1; i < n; i++) k.ball(0.15, lv > 1 && i % 2 ? FLAGS[i % 5] : GLOW, ...p(i), {}, 6); for (let i = 0; i < n; i++) { const a = p(i), q = p(i + 1), l = Math.hypot(q[0] - a[0], q[1] - a[1], q[2] - a[2]); k.add(new THREE.BoxGeometry(0.04, 0.04, l), 0x4a4560, (a[0] + q[0]) / 2, (a[1] + q[1]) / 2, (a[2] + q[2]) / 2, { matrix: new THREE.Matrix4().lookAt(new THREE.Vector3(...q), new THREE.Vector3(...a), new THREE.Vector3(0, 1, 0)).setPosition((a[0] + q[0]) / 2, (a[1] + q[1]) / 2, (a[2] + q[2]) / 2) }); } };
+  for (const s of [-1, 1]) { line(-X, s * Z, X, s * Z); if (b.w === b.d) line(s * X, -Z, s * X, Z); } // long rides move past their ends, so no lights there
+  if (lv > 1) for (const x of [-X, X]) k.add(starShape(0.55), GOLD, x, H - 0.75, Z + 0.12); return k;
+}
+for (const [t, col, top] of [['burgers', RED], ['drinks', TEAL], ['icecream', PNK], ['balloons', 0x9b6bd6], ['toilets', 0x3f8cff, 2.85]]) for (const lv of [1, 2]) PROPS[t + lv] = () => { const k = PROPS[t](); k.col = col; k.top = top; return dressStall(k, lv); };
+export const dressed = (b, pt) => { const k = RIDES[b.type].still(pt); return b.lv ? dressRide(k, b.it, b.lv) : k; };
+
 // ---------- Rides ----------
 // still: fixed part. parts: moving pieces ({k: Kit, n: copies}). pose(b, put) places them. seat(b, i) gives where rider i sits.
 const P = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S1 = new THREE.Vector3(1, 1, 1);

@@ -1,5 +1,7 @@
 // Everything you can build, what it costs and what it does. No drawing code here.
-export const CELL = 4, GW = 37, GH = 33, CX = 18, CZ = 16; // the park is a grid of 4 m squares
+export const CELL = 4, GW = 57, GH = 49, CX = 28, CZ = 32; // the park is a grid of 4 m squares
+export const OLD = [37, 33, 18, 16], OX = CX - 18, OZ = CZ - 16; // the first park size: saves from then move over by OX, OZ squares
+export const XMAX = (CX + 0.5) * CELL, ZMIN = -(CZ + 0.5) * CELL, ZMAX = (GH - CZ - 0.5) * CELL; // the fence, in metres
 export const GATE = [CX, GH - 1];
 export const wx = cx => (cx - CX) * CELL, wz = cz => (cz - CZ) * CELL;
 export const cellX = x => Math.round(x / CELL) + CX, cellZ = z => Math.round(z / CELL) + CZ;
@@ -48,6 +50,7 @@ export const NAMES = 'Ada Alfie Amir Anya Archie Aria Ash Bea Ben Billie Bo Call
 export const COASTER_NAMES = [['Wobbly', 'Thunder', 'Screaming', 'Giddy', 'Runaway', 'Golden', 'Rattling', 'Cosmic', 'Flying', 'Dizzy', 'Mighty', 'Moonlight', 'Bonkers', 'Velvet', 'Turbo'], ['Goose', 'Comet', 'Badger', 'Noodle', 'Kettle', 'Otter', 'Pickle', 'Dragonfly', 'Marmot', 'Biscuit', 'Hornet', 'Teapot', 'Llama', 'Rocket', 'Weasel']];
 export const PAINT = [[0xff5a4e, 0xffc23d], [0x3f8cff, 0xffffff], [0x9b6bd6, 0x8fe06a], [0xff7eb0, 0x3fb7c9], [0x2f3550, 0xff9240], [0x3fae5a, 0xffe082]];
 
+export const TOP = 2, LIFT = 0.25; // upgrades: how many each ride and stall can have, and how much more fun each makes a ride
 // Small steps that teach the game and pay a little.
 export const GOALS = [
   { id: 'ride', text: 'Build a ride that touches a path', pay: 200, done: p => p.list.some(b => b.it.cat === 'ride' && b.ent && b.open) },
@@ -59,11 +62,13 @@ export const GOALS = [
   { id: 'together', text: 'Go on a ride yourselves', pay: 250, done: p => p.flags.rode },
   { id: 'pretty', text: 'Place 15 pretty things', pay: 300, done: p => p.list.filter(b => !b.wild && b.it.pretty).length >= 15 },
   { id: 'r3', text: 'Reach 3 stars', pay: 800, done: p => p.rating >= 60 },
+  { id: 'up1', text: 'Upgrade a ride or a stall', pay: 300, done: p => p.list.some(b => b.lv) },
   { id: 'coaster', text: 'Build a roller coaster. A little one counts!', pay: 1000, done: p => p.list.some(b => b.type === 'coaster' && b.open) },
   { id: 'g150', text: 'Have 150 guests in the park', pay: 1200, done: p => p.guests.length >= 150 },
   { id: 'helper2', text: 'Do 40 little jobs for your guests', pay: 800, done: p => p.flags.jobs >= 40 },
   { id: 'two', text: 'Run two roller coasters', pay: 1500, done: p => p.list.filter(b => b.type === 'coaster' && b.open).length >= 2 },
   { id: 'loan', text: 'Pay back the whole loan', pay: 2000, done: p => p.loan <= 0 },
+  { id: 'up3', text: 'Give 3 rides or stalls all 3 stars', pay: 2500, done: p => p.list.filter(b => b.lv >= TOP).length >= 3 },
   { id: 'r4', text: 'Reach 4 stars', pay: 2500, done: p => p.rating >= 80 },
   { id: 'g300', text: 'Have 300 guests in the park', pay: 3000, done: p => p.guests.length >= 300 },
 ];

@@ -1,6 +1,6 @@
 // What each player is doing: walking, placing things, drawing coaster track, waiting for a ride, riding.
 import * as THREE from '../lib/three.module.js';
-import { ITEMS, SHAPES, GW, GH, GATE, CELL, wx, wz, cellX, cellZ } from './data.js';
+import { ITEMS, SHAPES, XMAX, ZMIN, ZMAX, GW, GH, GATE, wx, wz, cellX, cellZ } from './data.js';
 import { at, money } from './sim.js';
 import { pairOf } from './view.js';
 import { newFrame } from './rails.js';
@@ -9,7 +9,7 @@ import { DEFAULT_LOOK } from './models.js';
 import { JOBS, jobDone, held, hold, blow } from './jobs.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), M = new THREE.Matrix4(), fr = newFrame(), P3 = new THREE.Vector3();
-const EDGE_X = GW * CELL / 2 - 1.2, EDGE_Z = GH * CELL / 2 - 1.2;
+const EDGE = 1.2;
 export const key = (b, t) => `<span><b class="${b.toLowerCase()}">${b === 'S' ? '●' : b}</b>${t}</span>`;
 
 export class Player {
@@ -23,12 +23,12 @@ export class Player {
   fail(msg, quiet) { if (this.errT < 1.2 || this.err !== msg) { this.err = msg; if (!quiet) { this.G.sound.play('no'); this.buzz(90, 0.3); } } this.errT = 2.6 + Math.max(0, msg.length - 40) * 0.05; }
 
   update(dt) {
-    const d = this.d; if (this.away > 1 && this.mode === 'draw') this.stopDraw(); if (this.errT > 0) this.errT -= dt; if (this.yayT > 0) this.yayT -= dt; this.work = false; if (this.mode !== 'walk') this.carry = this.job = null; if (this.b && !this.G.p.things.has(this.b.id)) { this.b = null; if (this.mode === 'draw') this.mode = 'walk'; }
+    const d = this.d; if (this.away > 1 && this.mode === 'draw') this.stopDraw(); this.plan = null; if (this.errT > 0) this.errT -= dt; if (this.yayT > 0) this.yayT -= dt; this.work = false; if (this.mode !== 'walk') this.carry = this.job = null; if (this.b && !this.G.p.things.has(this.b.id)) { this.b = null; if (this.mode === 'draw') this.mode = 'walk'; }
     if (this.panel && this.panel.kind === 'pick') this.choosing();
     if (this.panel) { this.move(0, 0, dt); this.G.ui.input(this, d); }
     else this[this.mode === 'ride' ? 'aboard' : this.mode](dt, d);
     const v = this.G.view, n = this.n; if (this.mode !== 'place' && this.mode !== 'draw') v.ghost(n, null);
-    const P = this.panel, q = P && P.kind === 'pick' && P.plans && P.plans[P.show || P.hi] || null; this.frame = v.outline(n, q, q && this.G.p.cash + P.b.credit >= q.cost);
+    const P = this.panel, q = P ? P.kind === 'pick' && P.plans && P.plans[P.show || P.hi] || null : this.mode === 'place' ? this.plan : null; this.frame = v.outline(n, q, q && this.G.p.cash + (P ? P.b.credit : -ITEMS.coaster.cost) >= q.cost);
     const ringed = P ? P.b : this.mode === 'walk' ? this.carry ? this.carry.b : this.near : null; v.ring(n, ringed && this.G.p.things.has(ringed.id) ? ringed : null);
   }
 
@@ -37,7 +37,7 @@ export class Player {
     const sp = run ? 14 : 8.5, k = Math.min(1, dt * 12); this.vx += (x * sp - this.vx) * k; this.vz += (y * sp - this.vz) * k; this.x += this.vx * dt; this.z += this.vz * dt;
     if (Math.hypot(this.vx, this.vz) > 0.6) { const a = Math.atan2(this.vx, this.vz) - this.yaw; this.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 14); }
     if (this.y > 0 || this.vy > 0) { this.vy -= 24 * dt; this.y += this.vy * dt; if (this.y <= 0) { this.y = 0; this.vy = 0; this.G.view.puff(this.x, 0.2, this.z, 0xf3e6c8, 4, 0.3, 0.8, 0.4); } }
-    if (this.mode === 'walk') this.bump(dt); this.x = clamp(this.x, -EDGE_X, EDGE_X); this.z = clamp(this.z, -EDGE_Z, EDGE_Z);
+    if (this.mode === 'walk') this.bump(dt); this.x = clamp(this.x, EDGE - XMAX, XMAX - EDGE); this.z = clamp(this.z, ZMIN + EDGE, ZMAX - EDGE);
   }
   bump(dt) {
     const p = this.G.p, cx = cellX(this.x), cz = cellZ(this.z), seen = new Set(); let inside = false;
@@ -89,7 +89,7 @@ export class Player {
   }
 
   // ---------- Placing ----------
-  startPlace(type, want = '') { this.want = want; this.panel = null; this.mode = 'place'; this.tool = type; this.chk = null; this.turned = false; this.rot = this.rot || 0; this.spotK = ''; this.last = ''; this.err = ''; this.errT = 0; }
+  startPlace(type, want = '') { this.want = want; this.panel = null; this.mode = 'place'; this.tool = type; this.chk = null; this.turned = false; this.rot = this.rot || 0; this.spotK = ''; this.look4 = null; this.last = ''; this.err = ''; this.errT = 0; }
   spot() { // which squares the thing would cover
     const p = this.G.p, t = this.tool, cx = clamp(cellX(this.x), 0, GW - 1), cz = clamp(cellZ(this.z), 0, GH - 1), it = ITEMS[t]; if (t === 'path' || t === 'clear') return [cx, cz, 1, 1, 0];
     if (it.cat === 'nature') { const [w, d] = p.size(t, this.rot); return [clamp(cx - (w - 1 >> 1), 0, GW - w), clamp(cz - d, 0, GH - d), w, d, this.rot]; }
@@ -105,37 +105,76 @@ export class Player {
     if (!best) { const r = this.rot, [w, d] = p.size(t, r); best = [clamp(Math.round(cx + fx * (w / 2 + 0.7) - (w - 1) / 2), 0, GW - w), clamp(Math.round(cz + fz * (d / 2 + 0.7) - (d - 1) / 2), 0, GH - d), w, d, r]; } else this.rot = best[4];
     return this.spotV = best;
   }
+  // Ready-made coasters only go where the whole ride fits. Looks for the nearest such place, a few milliseconds each frame.
+  // Returns { state: 'wait' | 'ok' | 'no', at: [x, z, w, d, rot], plan }. An older answer stays up while a new one is worked out.
+  seek(size) {
+    const p = this.G.p, v = [size, p.pathV, p.thingV, p.cash >= ITEMS.coaster.cost].join(), cx = clamp(cellX(this.x), 0, GW - 1), cz = clamp(cellZ(this.z), 0, GH - 1), face = Math.round(this.yaw / (Math.PI / 4)), now = performance.now(), id = ([x, z, , , r]) => x + ',' + z + ',' + r, good = q => p.check('coaster', ...q.slice(0, 2), q[4]).ok; let S = this.look4;
+    if (!S || S.v !== v || S.track !== p.trackV && (S.state !== 'no' || now - S.since > 1500)) { const o = S; S = this.look4 = { v, track: p.trackV, known: new Map(), at: null, plan: null, k: '', press: false }; if (o && o.plan && o.size === size && good(o.at) && p.fits(o.plan)) { S.at = o.at; S.plan = o.plan; S.known.set(id(o.at), o.plan); } S.size = size; }
+    const k = [cx, cz, face, this.turned ? this.rot : '-'].join();
+    if (S.k !== k) {
+      const fx = Math.sin(face * Math.PI / 4), fz = Math.cos(face * Math.PI / 4), L = []; Object.assign(S, { k, list: L, i: 0, bad: [], job: null, near: null, state: 'wait', since: now, press: false });
+      for (let r = 0; r < 4; r++) {
+        if (this.turned && r !== this.rot) continue; const [w, d] = p.size('coaster', r), reach = 0.7 + (Math.abs(fx) * w + Math.abs(fz) * d) / 2, X = cx + fx * reach, Z = cz + fz * reach, x0 = Math.round(X - (w - 1) / 2), z0 = Math.round(Z - (d - 1) / 2);
+        for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) { const x = clamp(x0 + i, 0, GW - w), z = clamp(z0 + j, 0, GH - d); if (x === x0 + i && z === z0 + j || !i && !j) L.push([x, z, w, d, r, Math.hypot(x + (w - 1) / 2 - X, z + (d - 1) / 2 - Z) + (r ? 0.15 : 0) + (p.touches('coaster', x, z, r) ? 0 : 2.4)]); }
+      }
+      L.sort((a, b) => a[5] - b[5]); if (S.at && (this.turned && S.at[4] !== this.rot || Math.hypot(S.at[0] + S.at[2] / 2 - cx, S.at[1] + S.at[3] / 2 - cz) > 9)) S.at = S.plan = null;
+    }
+    const end = now + 7; while (S.state === 'wait' && performance.now() < end) {
+      const q = S.list[S.i]; if (!q || now - S.since > 3000 || p.cash < ITEMS.coaster.cost) { S.state = 'no'; S.at = S.plan = null; S.since = now; break; }
+      let a = S.known.get(id(q)); if (a === undefined) {
+        // Right next to a place that did not work is not worth a try.
+        if (!S.job) { if (S.bad.some(o => o[4] === q[4] && Math.abs(o[0] - q[0]) < 2 && Math.abs(o[1] - q[1]) < 2) || !good(q)) { S.i++; continue; } S.near = S.near || q; S.job = p.scout(size, q[0], q[1], q[4]); }
+        a = p.dig(S.job, end - performance.now()); if (a === undefined) break; S.job = null; S.known.set(id(q), a);
+      } else S.near = S.near || q;
+      if (a) { S.state = 'ok'; S.at = q; S.plan = a; } else { S.bad.push(q); S.i++; }
+    }
+    if (S.at && !this.turned) this.rot = S.at[4]; return S;
+  }
   place(dt, d) {
     const G = this.G, p = G.p, t = this.tool; this.move(d.x, d.y, dt, d.LT || d.RT); if (d.hit.B) { this.mode = 'walk'; G.sound.play('back'); return; } if (d.hit.X) { this.mode = 'walk'; return G.ui.open(this, 'build'); }
     if (t !== 'path' && t !== 'clear' && (d.hit.RB || d.hit.LB)) { this.rot = (this.rot + (d.hit.RB ? 3 : 1)) % 4; this.turned = true; G.sound.play('move'); }
-    const [cx, cz, w, h, rot] = this.spot(), X = wx(cx + (w - 1) / 2), Z = wz(cz + (h - 1) / 2), id = cx + ',' + cz, it = ITEMS[t]; let c;
+    const size = t === 'coaster' && this.want !== 'draw' ? SHAPES[this.want] ? this.want : 'little' : '', S = size && this.seek(size); // an unnamed station goes where at least the little one fits
+    const [cx, cz, w, h, rot] = S ? S.at || S.near || S.list[0] : this.spot(), X = wx(cx + (w - 1) / 2), Z = wz(cz + (h - 1) / 2), id = cx + ',' + cz, it = ITEMS[t]; let c;
     if (t === 'clear') { const g = at(p, cx, cz), b = g > 0 ? p.things.get(g) : null; c = { ok: !!g, b, path: g < 0, cost: b ? -p.refund(b) : g < 0 ? -5 : 0, msg: g ? '' : 'Nothing here to remove' }; if (b && b.q && p.time - b.born > 25) c = { ok: false, msg: `Sell the ${b.name} from its own menu` }; }
     else c = p.check(t, cx, cz, rot);
+    if (S && (c.ok || S.near)) {
+      const n = SHAPES[size].name.toLowerCase(), all = S.plan ? it.cost + S.plan.cost : 0;
+      if (S.state === 'no') c = { ok: false, msg: this.turned ? `No room for the ${n} this way round. Turn it, or walk to a more open spot` : `No room for the ${n} around here. Walk to a more open spot` };
+      else if (!S.plan) c = { ok: false, quiet: true, wait: true, msg: `Looking for room for the ${n}…` };
+      else if (this.want && p.cash < all) c = { ok: false, msg: `The ${n} costs ${money(all)} here. You need ${money(all - p.cash)} more` };
+      else if (this.want) { c.total = all; this.plan = S.plan; }
+    }
     this.chk = c; if (t === 'path' && at(p, cx, cz) < 0) c.quiet = true;
     const warn = c.ok && it && (it.cat === 'ride' || it.cat === 'shop') && !p.touches(t, cx, cz, rot); this.tip = warn ? 'Not touching a path yet' : '';
-    G.view.ghost(this.n, t, X, Z, w, h, rot, c.ok || c.quiet, it && (it.cat === 'ride' || it.cat === 'shop' || t === 'bench'));
-    const many = !it || it.cat === 'path' || it.cat === 'nature'; if (d.A && (d.hit.A || many && this.last !== id)) {
+    G.view.ghost(this.n, t, X, Z, w, h, rot, c.wait ? 'wait' : c.ok || c.quiet, it && (it.cat === 'ride' || it.cat === 'shop' || t === 'bench'));
+    if (S && c.wait) { if (d.hit.A) S.press = true; return; } const late = S && S.press; if (S) S.press = false; // a press while it was still looking counts as soon as it knows
+    const many = !it || it.cat === 'path' || it.cat === 'nature'; if (late || d.A && (d.hit.A || many && this.last !== id)) {
       this.last = id;
       if (t === 'clear') { if (!c.ok) { if (d.hit.A || c.b) this.fail(c.msg); return; } const v = p.clear(cx, cz); if (v === null) return; G.sound.play('sell'); G.view.dust(X, Z); this.buzz(60, 0.3); return; }
-      if (!c.ok) { if (d.hit.A || !c.quiet && !many) this.fail(c.msg); else if (!c.quiet) this.fail(c.msg, true); return; }
+      if (!c.ok) { if (late || d.hit.A || !c.quiet && !many) this.fail(c.msg); else if (!c.quiet) this.fail(c.msg, true); return; }
       const r = p.build(t, cx, cz, rot); if (!r.ok) return this.fail(r.msg); G.view.dust(X, Z, w, h); G.sound.play(t === 'path' ? 'path' : it.cat === 'nature' ? 'plant' : 'build'); this.buzz(it.cat === 'ride' ? 260 : 60, it.cat === 'ride' ? 0.7 : 0.3);
-      if (many) return; this.mode = 'walk'; if (t === 'coaster') return this.want === 'draw' ? this.startDraw(r.b) : this.begin(r.b, this.want); if (!r.b.ent) G.toast(`Now lay a path from the ${r.b.name} to the gate`, 'info');
+      if (many) return; this.mode = 'walk'; if (t === 'coaster') return this.want === 'draw' ? this.startDraw(r.b) : this.begin(r.b, this.want, { [size]: S.plan }); if (!r.b.ent) G.toast(`Now lay a path from the ${r.b.name} to the gate`, 'info');
     }
     if (!d.A) this.last = '';
   }
 
   // ---------- Drawing track ----------
   // Start on a station: pick a ready-made coaster or draw one. If my partner is drawing it already, just help.
-  begin(b, want) { const o = this.mate; if (o && o.mode === 'draw' && o.b === b) return this.startDraw(b); this.G.ui.open(this, 'pick', b); if (want && this.panel) this.panel.want = want; }
+  begin(b, want, plans) { const o = this.mate; if (o && o.mode === 'draw' && o.b === b) return this.startDraw(b); this.G.ui.open(this, 'pick', b); const P = this.panel, p = this.G.p; if (plans && P) { P.plans = plans; P.v = p.pathV + '/' + p.thingV; P.show = want; } }
   // While the coaster menu is open, work out which ready-made ones fit here, a little each frame.
   choosing() {
     const P = this.panel, p = this.G.p, b = P.b; if (!p.things.has(b.id)) return; if (b.open) { this.panel = null; return; } if (b.F.length || b.B.length) { P.plans = null; return; }
     const v = p.pathV + '/' + p.thingV; if (!P.plans || P.v !== v) { P.v = v; P.plans = {}; P.job = null; P.since = performance.now(); }
-    const end = performance.now() + 7; while (performance.now() < end) { const k = P.want || P.show && P.plans[P.show] === undefined && P.show || Object.keys(SHAPES).find(k => P.plans[k] === undefined); if (!k) return; if (P.jobK !== k) { P.jobK = k; P.job = null; P.since = performance.now(); } P.job = P.job || p.planner(b, k); const r = P.job.next(), late = performance.now() - P.since > 6000; if (r.done || late) { P.plans[k] = r.done ? r.value : null; P.job = null; P.since = performance.now(); if (P.want || P.show === k) return this.wanted(b, P, k); } }
+    const end = performance.now() + 7; while (performance.now() < end) { const k = P.show && P.plans[P.show] === undefined && P.show || Object.keys(SHAPES).find(k => P.plans[k] === undefined); if (!k) return; if (P.jobK !== k) { P.jobK = k; P.job = null; P.since = performance.now(); } P.job = P.job || p.planner(b, k); const r = P.job.next(), late = performance.now() - P.since > 6000; if (r.done || late) { P.plans[k] = r.done ? r.value : null; P.job = null; P.since = performance.now(); if (P.show === k) return this.wanted(b, P, k); } }
   }
-  wanted(b, P, k) { // the size chosen in the build menu is worked out: show it and ask, or say why not
-    const s = SHAPES[k]; P.want = ''; P.sel = 0; if (P.plans[k]) { P.show = k; this.G.sound.play('ok'); return; }
-    P.show = ''; P.note = `The ${s.name.toLowerCase()} does not fit here. Pick another, or take the station away and try a more open spot.`; this.G.sound.play('no');
+  wanted(b, P, k) { // something changed nearby while the chosen size was on show, so it was worked out again
+    const s = SHAPES[k]; if (P.plans[k]) return;
+    P.sel = 0; P.show = ''; P.tried = k; P.note = `The ${s.name.toLowerCase()} does not fit here any more. Move it to a more open spot, or pick another size.`; this.G.sound.play('no');
+  }
+  // Pick an empty station up again, money back, and carry on placing the same coaster.
+  moveStation(b, want = '') {
+    const G = this.G; if (b.open || b.F.length || b.B.length) return false; G.view.dust(b.x, b.z, b.w, b.d); G.p.sell(b); const o = this.mate; if (o && o.panel && o.panel.b === b) o.panel = null;
+    this.startPlace('coaster', want); this.rot = b.rot || 0; G.toast('Walk to a new spot, then press A to put it down', 'info');
   }
   opened(b) { // a coaster has just been finished
     const G = this.G, h = G.p.station(b).out, o = this.mate; G.sound.play('goal'); this.buzz(500, 0.9); if (o) o.buzz(500, 0.9); for (const e of [-8, 0, 8]) G.view.confetti(b.x + e, 5, b.z, 70); if (o && o.mode === 'draw' && o.b === b) { o.mode = 'walk'; o.x = b.x; o.z = b.z + 7; o.snap = true; } this.mode = 'walk'; this.x = h.x; this.z = h.z + 4; this.snap = true; G.ui.open(this, 'made', b);
@@ -195,7 +234,7 @@ export class Player {
   help() {
     const p = this.G.p, d = this.d, L = []; if (this.away > 1) return `<i class="err">Player ${this.n + 1}'s controller is off</i><span>Turn it on to keep playing</span>`; if (this.panel) return ''; const say = this.errT > 0 ? `<i class="err">${this.err}</i>` : '';
     if (this.mode === 'walk') { const b = this.near, v = this.invite(), c = this.carry, j = b && b.broken ? null : this.job; if (this.yayT > 0) L.push(`<i class="ok">${this.yay}</i>`); if (c) { const h = c.kind === 'crate' ? c.b : c.home; L.push(`<i class="tip">${this.way(h.x, h.z)} ${c.kind === 'crate' ? `Take the box to the ${c.b.name}` : `Walk ${c.name} back to the family by the ${c.b.name}`}</i>`, key('A', c.kind === 'crate' ? 'Put it down' : 'Let go'), key('B', 'Run')); return say + L.join(''); } if (v) L.push(key('RB', v.kind === 'ride' ? `Ride the ${v.b.name} too` : 'Help build the track')); if (j) L.push(this.jobLine()); else if (!(v && v.kind === 'draw' && v.b === b)) L.push(b ? b.broken ? key('A', `Hold to fix the ${b.name}`) : b.type === 'coaster' && !b.open ? key('A', b.F.length + b.B.length ? `Keep building ${b.name}` : 'Choose a coaster') : key('A', b.name) : key('A', 'Hop')); L.push(key('X', 'Build'), key('Y', 'Park book')); if (!v) L.push(key('B', 'Run')); if (b && b.broken && b.fix > 0) L.unshift(`<i class="bar"><u style="width:${b.fix * 100}%"></u></i>`); else if (j && j.fix > 0) L.unshift(`<i class="bar"><u style="width:${j.fix * 100}%"></u></i>`); }
-    else if (this.mode === 'place') { const c = this.chk || {}, t = this.tool, it = ITEMS[t]; L.push(t === 'clear' ? `<i class="${c.ok ? 'ok' : 'dim'}">${c.ok ? (c.path ? 'Path' : c.b.name) + (c.cost < 0 ? `: get ${money(-c.cost)} back` : '') : c.msg || ''}</i>` : `<i class="${c.ok ? 'ok' : c.quiet ? 'dim' : 'err'}">${c.ok ? `${SHAPES[this.want] && t === 'coaster' ? SHAPES[this.want].name + ' about ' + money(c.cost + SHAPES[this.want].cost) : it.name + ' ' + money(c.cost)}${this.tip ? '. ' + this.tip : ''}` : c.msg || ''}</i>`); L.push(key('A', t === 'clear' ? 'Hold to remove' : it.cat === 'path' ? 'Hold to lay path' : it.cat === 'nature' ? 'Place (or hold)' : 'Build it')); if (t !== 'path' && t !== 'clear') L.push(key('RB', 'Turn')); L.push(key('X', 'Menu'), key('B', 'Done')); return L.join(''); }
+    else if (this.mode === 'place') { const c = this.chk || {}, t = this.tool, it = ITEMS[t]; L.push(t === 'clear' ? `<i class="${c.ok ? 'ok' : 'dim'}">${c.ok ? (c.path ? 'Path' : c.b.name) + (c.cost < 0 ? `: get ${money(-c.cost)} back` : '') : c.msg || ''}</i>` : `<i class="${c.ok ? 'ok' : c.quiet ? 'dim' : 'err'}">${c.ok ? `${SHAPES[this.want] && t === 'coaster' ? SHAPES[this.want].name + ' ' + money(c.total) : it.name + ' ' + money(c.cost)}${this.tip ? '. ' + this.tip : ''}` : c.msg || ''}</i>`); L.push(key('A', t === 'clear' ? 'Hold to remove' : it.cat === 'path' ? 'Hold to lay path' : it.cat === 'nature' ? 'Place (or hold)' : 'Build it')); if (t !== 'path' && t !== 'clear') L.push(key('RB', 'Turn')); L.push(key('X', 'Menu'), key('B', 'Done')); return L.join(''); }
     else if (this.mode === 'draw') { const i = this.info || {}; L.push(`<i class="ok">${Math.round((i.high || 0) * 3.28)} ft up${this.end === 'F' ? `, ${Math.round((i.v || 0) * 2.24)} mph` : ''}. Spent ${money(i.cost || 0)}. About ${money(Math.round((i.home || 0) / 100) * 100)} to finish</i>`); if (!say) { const [c, t] = this.coach(); L.push(`<i class="${c}">${t}</i>`); } L.push(key('A', 'Hold to build'), key('S', '▲ climb ▼ come down'), key('B', 'Take back, money back')); if (this.end === 'F') L.push(key('X', 'Loop')); L.push(key('Y', 'Finish it')); if (!(this.mate && this.mate.mode === 'draw' && this.mate.b === this.b)) L.push(key('LB', 'Other end')); L.push(key('RB', 'Finish later')); }
     else if (this.mode === 'wait') L.push(`Waiting to get on the ${this.ride.name}…`, key('B', 'Never mind'));
     else if (this.mode === 'ride') { const v = this.invite(); L.push(key('A', 'Hands up!'), key('X', 'Change view'), key('B', 'Get off')); if (v) L.unshift(key('RB', v.kind === 'ride' ? `Ride the ${v.b.name} too` : 'Help build the track')); }

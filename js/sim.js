@@ -1,5 +1,5 @@
 // The park itself: building, guests, money, weather, breakdowns, saving. No drawing code here.
-import { CELL, GW, GH, GATE, wx, wz, cellX, cellZ, DAY, ITEMS, LOAN_START, LOAN_MAX, LOAN_STEP, INTEREST, FREE_DAYS, RENT, STAFF, RED_TIME, MAX_GUESTS, NAMES, COASTER_NAMES, PAINT, GOALS, SHAPES } from './data.js';
+import { GW, GH, CX, CZ, OLD, OX, OZ, XMAX, ZMIN, ZMAX, GATE, wx, wz, cellX, cellZ, DAY, ITEMS, LOAN_START, LOAN_MAX, LOAN_STEP, INTEREST, FREE_DAYS, RENT, STAFF, RED_TIME, MAX_GUESTS, NAMES, COASTER_NAMES, PAINT, GOALS, SHAPES, TOP, LIFT } from './data.js';
 import { Track, connect, extend, loop, flip, speeds, LOW, STATION_LEN, LOOP_SPEED } from './track.js';
 import { jobsTick, jobPaid, SWEEP_TIP, FIX_TIP } from './jobs.js';
 
@@ -28,11 +28,7 @@ export class Park {
   start() {
     const [gx, gz] = GATE; for (let z = gz; z > gz - 9; z--) this.grid[idx(gx, z)] = PATH;
     for (let x = gx - 4; x <= gx + 4; x++) this.grid[idx(x, gz - 8)] = PATH;
-    for (let i = 0; i < 230; i++) { // wild trees, thicker towards the edges
-      const x = this.R() * GW | 0, z = this.R() * GH | 0, e = Math.max(Math.abs(x - gx) / gx, Math.abs(z - 16) / 16); if (this.R() > e * e || Math.abs(x - gx) < 3 && z > gz - 11 || this.grid[idx(x, z)]) continue;
-      this.put(this.R() < 0.55 ? 'tree' : 'pine', x, z, this.R() * 4 | 0).wild = true;
-    }
-    this.links();
+    this.woods(this.R); this.links();
   }
   say(text, kind = 'info', x, z) { this.events.push({ text, kind, x, z }); }
   has(type) { return this.list.some(b => b.type === type && b.ent); }
@@ -52,13 +48,13 @@ export class Park {
       else if (this.hold[idx(x, z)] < it.h + 1.2) msg = msg || 'Leave room here for the coaster track';
     }
     if (!msg && type !== 'path' && z0gate(cx, cz, w, d)) msg = 'Keep the gate clear';
-    if (!msg && type === 'coaster') { const b = { id: -1, rot, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2), F: [], B: [] }, s = this.station(b); if (!turnRoom(s.out) || !turnRoom(flip(s.in))) msg = 'Leave room for the track to turn at both ends'; else if (!this.ramp(b, 'F') || !this.ramp(b, 'B')) msg = 'Something blocks the way out for the track. Try another spot'; }
+    if (!msg && type === 'coaster') { const b = { id: -9, rot, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2), F: [], B: [] }, s = this.station(b); if (!turnRoom(s.out) || !turnRoom(flip(s.in))) msg = 'Leave room for the track to turn at both ends'; else if (!this.ramp(b, 'F') || !this.ramp(b, 'B')) msg = 'Something blocks the way out for the track. Try another spot'; }
     if (!msg && this.cash < it.cost) msg = `You need ${money(it.cost)}`;
     return { ok: !msg, msg, cost: it.cost, cells };
   }
   put(type, cx, cz, rot) {
     const it = ITEMS[type], [w, d] = this.size(type, rot), b = { id: this.nextId++, type, it, cx, cz, rot, w, d, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2), name: it.name, born: this.time };
-    if (it.cat === 'ride' || it.cat === 'shop') Object.assign(b, { price: it.price, age: 0, wear: 0, q: [], riders: [], state: 'load', t: 0, broken: false, fix: 0, open: type !== 'coaster', today: { in: 0, out: 0 }, yest: null, served: 0, s: 0, v: 0, players: 0, spent: it.cost, charm: 0 });
+    if (it.cat === 'ride' || it.cat === 'shop') Object.assign(b, { price: it.price, age: 0, wear: 0, q: [], riders: [], state: 'load', t: 0, broken: false, fix: 0, open: type !== 'coaster', today: { in: 0, out: 0 }, yest: null, served: 0, s: 0, v: 0, players: 0, spent: it.cost, charm: 0, lv: 0, up: 0 });
     for (let z = cz; z < cz + d; z++) for (let x = cx; x < cx + w; x++) this.grid[idx(x, z)] = b.id;
     this.things.set(b.id, b); this.list.push(b); this.thingV++; return b;
   }
@@ -74,7 +70,7 @@ export class Park {
   // Would it be next to a path?
   touches(type, cx, cz, rot) { const [w, d] = this.size(type, rot), p = (x, z) => inside(x, z) && this.grid[idx(x, z)] === PATH; for (let x = cx; x < cx + w; x++) if (p(x, cz - 1) || p(x, cz + d)) return true; for (let z = cz; z < cz + d; z++) if (p(cx - 1, z) || p(cx + w, z)) return true; return false; }
   take(b) { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) this.grid[idx(x, z)] = 0; this.things.delete(b.id); this.list.splice(this.list.indexOf(b), 1); this.fields.delete(b.id); this.thingV++; }
-  refund(b) { if (b.wild) return 0; const full = this.time - b.born < 25 || b.type === 'coaster' && !b.open && !b.F.concat(b.B).some(q => q.old), /* a coaster that never opened gives everything back */ v = b.spent || b.it.cost; return Math.round(full ? v : v * this.keeps(b)); }
+  refund(b) { if (b.wild) return 0; const full = this.time - b.born < 25 || b.type === 'coaster' && !b.open && !b.F.concat(b.B).some(q => q.old), /* a coaster that never opened gives everything back */ v = b.spent || b.it.cost, u = b.up || 0; return Math.round(full ? v + u : (v + u * 0.6) * this.keeps(b)); }
   keeps(b) { return 0.5 * (b.age ? Math.max(0.4, 1 - b.age / 40) : 1); } // how much of its price a used thing still has
   // Removes whatever is on a square. Returns the refund, or null if there was nothing to take.
   clear(cx, cz) {
@@ -124,9 +120,9 @@ export class Park {
   }
   // Is this new track clear? skip(tag, index) ignores the bit it grows out of.
   clearFor(b, pts, skip) {
-    const X = (GW / 2) * CELL - 1.5, Z = (GH / 2) * CELL - 1.5;
+    const X = XMAX - 1.5, Z0 = ZMIN + 1.5, Z1 = ZMAX - 1.5;
     for (const q of pts) {
-      if (Math.abs(q.x) > X || Math.abs(q.z) > Z) return 'That is the edge of the park. Turn!';
+      if (Math.abs(q.x) > X || q.z < Z0 || q.z > Z1) return 'That is the edge of the park. Turn!';
       if (q.y < LOW - 0.3) return 'Too low';
       for (const ox of [-BOX, BOX]) for (const oz of [-BOX, BOX]) { const x = cellX(q.x + ox), z = cellZ(q.z + oz); if (!inside(x, z)) continue; const g = this.grid[idx(x, z)]; if (!g || g === b.id) continue; const t = g > 0 ? this.things.get(g) : null; if (t && t.wild) continue; const h = t ? t.it.h : ITEMS.path.h; if (q.y < h + 1.2) return t ? `Too close to the ${t.name}` : 'Too low over the path. Go higher'; }
       const kx = q.x >> 2, kz = q.z >> 2;
@@ -177,20 +173,27 @@ export class Park {
   }
   // Works out a ready-made coaster for this empty station without building it. Returns {F, L, cost, stats, length, upkeep}, or null if it does not fit.
   plan(b, size) { const g = this.planner(b, size); for (;;) { const r = g.next(); if (r.done) return r.value; } }
-  *planner(b, size) { // the same in small steps, so a menu can spread the search over many frames
+  *planner(b, size, quick) { // the same in small steps, so the search can be spread over many frames. quick leaves out the long detours
     const skip = this.skipFor(b, 'F'), was = b.F; let best = null, more = 24; const enough = SHAPES[size].cost * 1.15;
     // Tried in turn until one is clear and not much dearer than planned: a bend first, mirrored, a longer or shorter top, half the turn.
-    search: for (const detours of [false, true]) for (const [n, x] of [[0, 0], [8, 0.8], [15, 1], [30, 1], [8, -0.8], [15, -1]]) for (const longer of [0, 8, 16]) for (const half of [1, 0.5]) for (const side of [1, -1]) {
+    search: for (const detours of quick ? [false] : [false, true]) for (const [n, x] of [[0, 0], [8, 0.8], [15, 1], [30, 1], [8, -0.8], [15, -1]]) for (const longer of [0, 8, 16]) for (const half of [1, 0.5]) for (const side of [1, -1]) {
       yield; if (best && --more < 0) break search;
       let h = this.head(b, 'F'); const F = []; for (let i = 0; i < n; i++) F.push(h = extend(h, x * side, i < 12 ? 0.5 : 0));
       SHAPES[size].steps.forEach(([m, x, y], k) => { for (let i = 0; i < (k === 3 ? m * half : m) + (k === 2 ? longer : 0); i++) F.push(h = extend(h, x * side, y)); });
       if (this.clearFor(b, F.slice(0, 9), skip) || this.clearFor(b, F.slice(9)) || selfHit(F) || !turnRoom(h)) continue;
-      b.F = F; this.indexTracks(); const L = this.route(b, [[0, 0], [1, 0], [0, 1], [1, 1]], detours); b.F = was; this.indexTracks(); if (!L) continue;
+      let L = null; for (const way of [[0, 0], [1, 0], [0, 1], [1, 1]]) { yield; const v = this.trackV; b.F = F; this.indexTracks(); L = this.route(b, [way], detours); b.F = was; this.indexTracks(); this.trackV = v; if (L) break; } if (!L) continue;
       const cost = this.costOf(F) + this.costOf(L); if (best && best.cost <= cost) continue;
       const t = new Track(this.stationPts(b).concat(F, L), true); best = { F, L, cost, stats: t.score(), length: t.length, upkeep: b.it.upkeep + t.length * TRACK_COST }; if (cost <= enough) break search;
     }
     return best;
   }
+  // Would this coaster fit with its station here? Nothing is built. dig() works on the answer for some milliseconds: a plan, null if it does not fit, undefined if not known yet.
+  scout(size, cx, cz, rot) { const [w, d] = this.size('coaster', rot), b = { id: -9, type: 'coaster', it: ITEMS.coaster, cx, cz, rot, w, d, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2), F: [], B: [], L: [] }; return { b, g: this.planner(b, size, true) }; }
+  dig(s, ms) {
+    const v = this.trackV, end = performance.now() + ms; let r; this.list.push(s.b); this.indexTracks();
+    try { do r = s.g.next(); while (!r.done && performance.now() < end); } finally { this.list.splice(this.list.indexOf(s.b), 1); this.indexTracks(); this.trackV = v; } return r.done ? r.value : undefined;
+  }
+  fits(q) { const b = { id: -9 }; return !this.clearFor(b, q.F) && !this.clearFor(b, q.L); } // is this plan still clear?
   buildPlan(b, q) {
     if (b.open || b.F.length || b.B.length) return 'There is track here already'; if (this.cash + b.credit < q.cost) return `You need ${money(q.cost)}`; const own = () => true, why = this.clearFor(b, q.F, own) || this.clearFor(b, q.L, own); if (why) return why;
     this.charge(b, q.cost); b.F = q.F; b.L = q.L; this.felling(q.F); this.felling(q.L); this.openCoaster(b); this.indexTracks(); return '';
@@ -215,16 +218,17 @@ export class Park {
   }
   openCoaster(b) {
     const pts = this.stationPts(b).concat(b.F, b.L, b.B.slice().reverse().map(flip)); b.track = new Track(pts, true); b.stats = b.track.score(); b.open = true; b.state = 'load'; b.t = 0; b.s = 20; b.used = 0; b.ask = ''; for (const l of [b.F, b.L, b.B]) for (const q of l) q.old = true;
-    b.price = clamp(Math.round(b.stats.fun * 1.3), 3, 16); this.links();
+    b.price = clamp(Math.round(b.stats.fun * 1.3 * (1 + b.lv * LIFT)), 3, 22); this.links();
   }
   reopenTrack(b) { for (const g of b.q.concat(b.riders)) this.release(g, b); b.q = []; b.riders = []; this.giveBack(b, b.L); b.L = []; b.open = false; b.track = null; b.stats = null; this.indexTracks(); this.links(); }
 
   // ---------- What a ride is like right now ----------
   quality(b) { return clamp(1.04 - b.age * 0.012, 0.55, 1) * (1 + b.charm * 0.22); }
-  fun(b) { return Math.min(10, (b.stats ? b.stats.fun : b.it.fun || 3) * this.quality(b)); }
+  fun(b) { return Math.min(10, (b.stats ? b.stats.fun : b.it.fun || 3) * this.quality(b)) * (1 + (b.lv || 0) * LIFT); }
   thrill(b) { return b.stats ? b.stats.thrill : b.it.thrill; }
-  worth(b) { return b.it.cat === 'ride' ? 1.2 + this.fun(b) * 1.4 : b.it.price * 1.35 + 1; }
-  upkeep(b) { return (b.it.upkeep || 0) * (1 + Math.min(1, (b.age || 0) * 0.012)) + (b.track ? b.track.length * TRACK_COST : 0); }
+  fair(b) { return Math.round(b.it.price * (1 + b.lv * 0.28)); } // what a stall can ask without anyone minding
+  worth(b) { return b.it.cat === 'ride' ? 1.2 + this.fun(b) * 1.4 : this.fair(b) * 1.35 + 1 + (b.it.price ? 0 : b.lv); }
+  upkeep(b) { return (b.it.upkeep || 0) * (1 + Math.min(1, (b.age || 0) * 0.012)) * (1 + (b.lv || 0) * 0.15) + (b.track ? b.track.length * TRACK_COST : 0); }
   get easy() { return !!this.flags.easy; } // a relaxed park: no interest, no rent, and the bank never closes it
   rate() { return this.easy || this.day <= FREE_DAYS ? 0 : INTEREST; }
   rent() { return this.easy ? 0 : RENT; }
@@ -233,6 +237,13 @@ export class Park {
   dailyCost() { let c = this.rent() + this.loan * this.rate() + this.staff.reduce((s, m) => s + STAFF[m.job].wage, 0); for (const b of this.list) if (b.q) c += this.upkeep(b); return c; }
   renewCost(b) { return Math.round((b.type === 'coaster' ? b.spent : b.it.cost) * 0.3); }
   renew(b) { const c = this.renewCost(b); if (this.cash < c) return false; this.pay(-c, 'build'); b.age = 0; b.wear = 0; b.broken = false; b.fix = 0; return true; }
+  // ---------- Upgrades: every ride and stall goes from one star to three ----------
+  upgradeCost(b) { if (b.lv >= TOP) return 0; const ride = b.it.cat === 'ride', v = (b.type === 'coaster' ? b.spent : b.it.cost) * (ride ? [0.45, 0.6] : [1.5, 3])[b.lv]; return Math.round(v / 10) * 10; }
+  upgrade(b) { // '' when done, or why not
+    if (b.lv >= TOP) return 'This is already the best there is'; if (b.type === 'coaster' && !b.open) return 'Finish the track first'; const c = this.upgradeCost(b); if (this.cash < c) return `You need ${money(c)}`;
+    const was = b.it.cat === 'ride' ? this.worth(b) : this.fair(b); this.pay(-c, 'build'); b.up += c; b.lv++; b.age = 0; b.wear = 0; b.broken = false; b.fix = 0; this.flags.ups = (this.flags.ups || 0) + 1; this.thingV++;
+    if (b.price) b.price = clamp(Math.round(b.price * (b.it.cat === 'ride' ? this.worth(b) : this.fair(b)) / was), b.price, 30); return '';
+  }
   borrow() { if (this.loan >= LOAN_MAX) return false; this.loan += LOAN_STEP; this.cash += LOAN_STEP; return true; }
   repay() { const v = Math.min(LOAN_STEP, this.loan); if (v <= 0 || this.cash < v) return false; this.loan -= v; this.cash -= v; return true; }
   hire(job) { if (this.staff.filter(s => s.job === job).length >= 6) return false; this.staff.push({ job, x: 0, z: wz(GATE[1]) - 6, yaw: Math.PI, t: 0, work: 0, target: null, walk: 0 }); return true; }
@@ -258,7 +269,7 @@ export class Park {
     if (g.leaving) return; const at = g.to, R = this.R;
     if (g.happy < 14) { this.think(g, 'I want to go home', 'sad', true); this.flags.unhappy = (this.flags.unhappy || 0) + 1; return this.leave(g); }
     if (g.energy < 8 || g.cash < 4) { this.think(g, g.happy > 65 ? 'What a great day out!' : 'Time to go home', g.happy > 65 ? 'heart' : 'home', true); return this.leave(g); }
-    const near = need => { let best = null, bs = 1e9; for (const b of this.list) if (b.it.need === need && b.ent && b.q.length < 8) { const d = this.field(b)[at]; if (d < 0) continue; const s = d + b.q.length * 2 + Math.max(0, b.price - b.it.price) * 4; if (b.price <= Math.min(g.cash, this.worth(b)) && s < bs) { bs = s; best = b; } } return best; };
+    const near = need => { let best = null, bs = 1e9; for (const b of this.list) if (b.it.need === need && b.ent && b.q.length < 8) { const d = this.field(b)[at]; if (d < 0) continue; const s = d + b.q.length * 2 + Math.max(0, b.price - this.fair(b)) * 4 - b.lv * 3; if (b.price <= Math.min(g.cash, this.worth(b)) && s < bs) { bs = s; best = b; } } return best; };
     for (const [need, lim, text, icon] of [['loo', 62, 'I really need a restroom!', 'loo'], ['thirst', 60, "I'm thirsty", 'drink'], ['hunger', 60, "I'm hungry", 'food']]) if (g[need] > lim) { const b = near(need); if (b) { g.dest = b.id; return; } if (g[need] > 100) { this.think(g, need === 'loo' ? 'No restrooms! I am going home' : need === 'thirst' ? 'Nothing to drink! I am going home' : 'Nothing to eat! I am going home', icon, true); this.flags.unhappy = (this.flags.unhappy || 0) + 1; return this.leave(g); } if (R() < 0.5) this.think(g, text, icon); this.mood(g, -2.2); }
     if (g.sick > 60) { this.think(g, 'I feel a bit sick', 'sick'); g.wander = 5; g.dest = 0; return; }
     if (!g.gift && g.happy > 72 && R() < 0.16) { const b = near('gift'); if (b) { g.dest = b.id; return; } }
@@ -296,7 +307,7 @@ export class Park {
   join(g, b) { if (b.q.length >= this.qMax(b)) { g.dest = 0; this.mood(g, -2); this.think(g, 'That line is too long', 'wait'); g.wander = 2; g.from = g.to; g.t = 0.5; return; } g.state = 'queue'; g.wait = 0; b.q.push(g); }
   serve(g, b) {
     if (g.cash < b.price) { this.release(g, b); return; } this.spend(g, b, b.price, 'shops'); if (b.it.stock) this.pay(-b.it.stock, 'stock', b); b.served++;
-    const n = b.it.need, good = b.price <= b.it.price;
+    const n = b.it.need, good = b.price <= this.fair(b); if (b.lv) this.mood(g, b.lv * 2);
     if (n === 'hunger') { g.hunger = 0; g.thirst += 12; g.trash = 4 + (this.R() * 6 | 0); this.mood(g, 5); this.think(g, 'Yum! That burger was great', 'food'); }
     if (n === 'thirst') { g.thirst = 0; g.loo += 22; g.trash = 4 + (this.R() * 6 | 0); this.mood(g, 4); }
     if (n === 'treat') { g.hunger -= 15; g.trash = 5; this.mood(g, 9); this.think(g, 'I love ice cream', 'heart'); }
@@ -328,7 +339,7 @@ export class Park {
   }
   run(b, dt) {
     if (b.ent) for (let i = 0; i < b.q.length; i++) { const g = b.q[i], p = this.queueSpot(b, i), dx = p.x - g.x, dz = p.z - g.z, d = Math.hypot(dx, dz), m = Math.min(d, 2.6 * dt); g.wait += dt; g.v = d > 0.12 ? 1 : 0; if (d > 0.05) { g.x += dx / d * m; g.z += dz / d * m; } const a = Math.atan2(d > 0.2 ? dx : b.x - g.x, d > 0.2 ? dz : b.z - g.z) - g.yaw; g.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 6); if (g.wait > 75) { b.q.splice(i--, 1); this.mood(g, -6); this.think(g, 'I waited far too long', 'wait'); this.release(g, b); } }
-    if (b.it.cat === 'shop') { b.t -= dt; if (b.t <= 0 && b.q.length && b.ent) { const g = b.q[0], p = this.queueSpot(b, 0); if (Math.hypot(p.x - g.x, p.z - g.z) < 0.6) { b.q.shift(); this.serve(g, b); b.t = b.type === 'toilets' ? 1.4 : 2; } } return; }
+    if (b.it.cat === 'shop') { b.t -= dt; if (b.t <= 0 && b.q.length && b.ent) { const g = b.q[0], p = this.queueSpot(b, 0); if (Math.hypot(p.x - g.x, p.z - g.z) < 0.6) { b.q.shift(); this.serve(g, b); b.t = (b.type === 'toilets' ? 1.4 : 2) * [1, 0.7, 0.5][b.lv]; } } return; }
     if (!b.open) return; b.age += dt / 60;
     if (b.broken) return; if (b.hurry && !b.players && b.state === 'run') dt *= 5; b.t += dt; // hurry: a builder is waiting to get on
     if (b.state === 'load') {
@@ -341,7 +352,7 @@ export class Park {
   }
   unload(b) {
     const r = b.riders; b.riders = []; b.state = 'load'; b.t = 0; b.v = 0; for (const g of r) this.afterRide(g, b); b.wear += 0.0035;
-    if (this.R() < 0.004 + b.wear * 0.35 + b.age * 0.0007) { b.broken = true; b.fix = 0; this.say(`The ${b.name} has broken down`, 'bad', b.x, b.z); for (const g of b.q) { this.mood(g, -4); this.release(g, b); } b.q = []; }
+    if (this.R() < (0.004 + b.wear * 0.35 + b.age * 0.0007) * [1, 0.6, 0.35][b.lv]) { b.broken = true; b.fix = 0; this.say(`The ${b.name} has broken down`, 'bad', b.x, b.z); for (const g of b.q) { this.mood(g, -4); this.release(g, b); } b.q = []; }
   }
   work(s, dt) {
     s.t -= dt; const go = (x, z, near) => { const dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz); if (d <= near) return true; const m = Math.min(d, 3.6 * dt); s.x += dx / d * m; s.z += dz / d * m; s.walk += m; s.yaw = Math.atan2(dx, dz); return false; };
@@ -384,26 +395,30 @@ export class Park {
   // The best moment to go back to after failing: healthy, and a few days before the end.
   rescue() { const ok = this.snaps.filter(s => s.day <= this.day - 3); return ok.filter(s => s.cash >= 1500).pop() || ok.sort((a, b) => b.cash - a.cash)[0] || this.snaps[0] || null; }
 
+  woods(R, skip) { // wild trees, thicker towards the edges
+    for (let i = 0; i < 560; i++) { const x = R() * GW | 0, z = R() * GH | 0, e = Math.max(Math.abs(x - CX) / CX, z < CZ ? (CZ - z) / CZ : (z - CZ) / (GH - 1 - CZ)), pine = R() >= 0.55, rot = R() * 4 | 0; if (R() > e * e || Math.abs(x - CX) < 3 && z > GH - 12 || this.grid[idx(x, z)] || skip && skip(x, z)) continue; this.put(pine ? 'pine' : 'tree', x, z, rot).wild = true; }
+  }
   // ---------- Saving ----------
   save(small) {
     const pk = l => l.map(q => [Math.round(q.x * 100), Math.round(q.y * 100), Math.round(q.z * 100), Math.round(q.w * 1000), Math.round(q.p * 1000), (q.loop ? 1 : 0) + (q.old ? 2 : 0)]).flat(), r2 = v => Math.round(v * 1000) / 1000;
-    const o = { ver: 1, seed: this.seed, cash: r2(this.cash), loan: this.loan, day: this.day, clock: r2(this.clock), time: r2(this.time), entry: this.entry, rating: r2(this.rating), happy: r2(this.happy), goals: this.goals, flags: this.flags, weather: this.weather, wt: this.wt, red: this.red, closed: this.closed, staff: this.staff.map(s => s.job), guests: this.guests.length, max: this.maxGuests, today: this.today, past: this.past, paths: [], things: [], litter: this.litter.map(l => [r2(l.x), r2(l.z), l.i]) };
+    const o = { ver: 2, grid: [GW, GH, CX, CZ], seed: this.seed, cash: r2(this.cash), loan: this.loan, day: this.day, clock: r2(this.clock), time: r2(this.time), entry: this.entry, rating: r2(this.rating), happy: r2(this.happy), goals: this.goals, flags: this.flags, weather: this.weather, wt: this.wt, red: this.red, closed: this.closed, staff: this.staff.map(s => s.job), guests: this.guests.length, max: this.maxGuests, today: this.today, past: this.past, paths: [], things: [], litter: this.litter.map(l => [r2(l.x), r2(l.z), l.i]) };
     for (let i = 0; i < N; i++) if (this.grid[i] === PATH) o.paths.push(i);
-    for (const b of this.list) { const t = [b.type, b.cx, b.cz, b.rot, b.wild ? 1 : 0]; if (b.q) { const e = { p: b.price, a: r2(b.age), w: r2(b.wear), s: Math.round(b.spent), n: b.name, b: b.broken ? 1 : 0, t: b.today, y: b.yest, v: b.served }; if (b.type === 'coaster') Object.assign(e, { c: b.paint, o: b.open ? 1 : 0, cr: r2(b.credit), us: r2(b.used), F: pk(b.F), B: pk(b.B), L: pk(b.L) }); t.push(e); } o.things.push(t); }
+    for (const b of this.list) { const t = [b.type, b.cx, b.cz, b.rot, b.wild ? 1 : 0]; if (b.q) { const e = { p: b.price, a: r2(b.age), w: r2(b.wear), s: Math.round(b.spent), n: b.name, b: b.broken ? 1 : 0, t: b.today, y: b.yest, v: b.served }; if (b.lv) { e.u = b.lv; e.up = b.up; } if (b.type === 'coaster') Object.assign(e, { c: b.paint, o: b.open ? 1 : 0, cr: r2(b.credit), us: r2(b.used), F: pk(b.F), B: pk(b.B), L: pk(b.L) }); t.push(e); } o.things.push(t); }
     if (!small) o.snaps = this.snaps; return o;
   }
   static load(o) {
-    if (!o || o.ver !== 1) throw new Error('unknown save'); const p = new Park((o.seed + o.day * 7919) >>> 0, true), un = a => { const r = []; for (let i = 0; i < a.length; i += 6) r.push({ x: a[i] / 100, y: a[i + 1] / 100, z: a[i + 2] / 100, w: a[i + 3] / 1000, p: a[i + 4] / 1000, k: 0, ...(a[i + 5] & 1 ? { loop: true } : {}), ...(a[i + 5] & 2 ? { old: true } : {}) }); return r; };
+    if (!o || o.ver !== 1 && o.ver !== 2) throw new Error('unknown save'); const [ow, , ocx, ocz] = o.ver === 1 ? OLD : o.grid, sx = CX - ocx, sz = CZ - ocz, at = i => idx(i % ow + sx, (i / ow | 0) + sz); if (sx || sz) o = { ...o, paths: o.paths.map(at), things: o.things.map(([t, x, z, ...r]) => [t, x + sx, z + sz, ...r]), litter: o.litter.map(([x, z, i]) => [x, z, at(i)]) }; const p = new Park((o.seed + o.day * 7919) >>> 0, true), un = a => { const r = []; for (let i = 0; i < a.length; i += 6) r.push({ x: a[i] / 100, y: a[i + 1] / 100, z: a[i + 2] / 100, w: a[i + 3] / 1000, p: a[i + 4] / 1000, k: 0, ...(a[i + 5] & 1 ? { loop: true } : {}), ...(a[i + 5] & 2 ? { old: true } : {}) }); return r; };
     Object.assign(p, { seed: o.seed, cash: o.cash, loan: o.loan, day: o.day, clock: o.clock, time: o.time, entry: o.entry, rating: o.rating, happy: o.happy, goals: o.goals, flags: o.flags, weather: o.weather, wt: o.wt, red: o.red, closed: !!o.closed, maxGuests: o.max, today: { ...books(), ...o.today }, past: o.past.map(b => ({ ...books(), ...b })), snaps: o.snaps || [] });
     for (const i of o.paths) p.grid[i] = PATH;
-    for (const [type, cx, cz, rot, wild, e] of o.things) { if (!ITEMS[type]) continue; const b = p.put(type, cx, cz, rot); b.born = -99; if (wild) b.wild = true; if (e) { Object.assign(b, { price: e.p, age: e.a, wear: e.w, spent: e.s, name: e.n, broken: !!e.b, today: e.t, yest: e.y, served: e.v }); if (type === 'coaster') { b.paint = e.c; b.F = un(e.F); b.B = un(e.B); b.L = un(e.L); b.open = false; b.credit = e.cr || 0; b.used = e.us || 0; if (e.o) { p.openCoaster(b); b.price = e.p; } } } }
+    for (const [type, cx, cz, rot, wild, e] of o.things) { if (!ITEMS[type]) continue; const b = p.put(type, cx, cz, rot); b.born = -99; if (wild) b.wild = true; if (e) { Object.assign(b, { price: e.p, age: e.a, wear: e.w, spent: e.s, name: e.n, broken: !!e.b, today: e.t, yest: e.y, served: e.v, lv: clamp(e.u | 0, 0, TOP), up: e.up || 0 }); if (type === 'coaster') { b.paint = e.c; b.F = un(e.F); b.B = un(e.B); b.L = un(e.L); b.open = false; b.credit = e.cr || 0; b.used = e.us || 0; if (e.o) { p.openCoaster(b); b.price = e.p; } } } }
+    if (o.ver === 1) p.woods(rng(o.seed * 31 + 7), (x, z) => x >= OX && x < OX + OLD[0] && z >= OZ); // trees for the land that was added
     p.indexTracks(); p.links(); for (const j of o.staff) p.hire(j); const f = p.field(null), cells = o.paths.filter(i => f[i] >= 0);
     for (const [x, z, i] of o.litter) { p.litter.push({ x, z, i, r: x }); p.mess[i]++; }
     for (let i = 0; i < o.guests && cells.length; i++) { const g = p.spawn(cells[p.R() * cells.length | 0]); g.happy = clamp(o.happy + (p.R() - 0.5) * 20, 20, 100); g.energy = 20 + p.R() * 75; } return p;
   }
 }
 function turnRoom(q) { // can the track still turn round before the park edge?
-  const X = GW / 2 * CELL - 2, Z = GH / 2 * CELL - 2; for (const s of [-1, 1]) { let h = q, good = true; for (let i = 0; i < 34 && good; i++) { good = Math.abs(h.x) < X && Math.abs(h.z) < Z; h = extend(h, s, 0); } if (good) return true; } return false;
+  const X = XMAX - 2, Z0 = ZMIN + 2, Z1 = ZMAX - 2; for (const s of [-1, 1]) { let h = q, good = true; for (let i = 0; i < 34 && good; i++) { good = Math.abs(h.x) < X && h.z > Z0 && h.z < Z1; h = extend(h, s, 0); } if (good) return true; } return false;
 }
 function z0gate(cx, cz, w, d) { return cx <= GATE[0] && cx + w > GATE[0] && cz + d > GH - 3; }
 // Distance round the edge of a building's plot, and back to a spot.
