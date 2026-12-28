@@ -18,11 +18,17 @@ export const ITEMS = {
   ship: { cat: 'ride', name: 'Swinging Ship', cost: 3200, w: 4, d: 2, h: 16, cap: 20, time: 28, fun: 6, thrill: 6.5, sick: 3.5, price: 8, upkeep: 130, tip: 'A real thrill for brave guests.' },
   wheel: { cat: 'ride', name: 'Ferris Wheel', cost: 3800, w: 5, d: 2, h: 24, cap: 24, time: 42, fun: 5.6, thrill: 1.5, sick: 0, price: 7, upkeep: 110, tip: 'Calm, with the best view in the park.' },
   drop: { cat: 'ride', name: 'Drop Tower', cost: 4200, w: 2, d: 2, h: 29, cap: 12, time: 20, fun: 7, thrill: 8.5, sick: 2.5, price: 9, upkeep: 160, tip: 'Up slowly. Down very quickly.' },
+  // Surprises. star: the park rating that earns it. stick: how many stickers earn it.
+  haunt: { cat: 'ride', name: 'Haunted House', cost: 4500, w: 4, d: 3, h: 11, cap: 12, time: 28, fun: 6.4, thrill: 5, sick: 0.5, price: 8, upkeep: 130, star: 2.5, tip: 'Pumpkin cars, silly ghosts. In one door and out the other.' },
+  flume: { cat: 'ride', name: 'Log Flume', cost: 5600, w: 5, d: 4, h: 11, cap: 16, time: 30, fun: 7.2, thrill: 6, sick: 1, price: 9, upkeep: 160, star: 3.5, tip: 'Up the hill in a log, then one big splash.' },
+  train: { cat: 'ride', name: 'Little Train', cost: 5000, w: 6, d: 4, h: 6, cap: 16, time: 36, fun: 5.8, thrill: 1, sick: 0, price: 7, upkeep: 110, star: 4, tip: 'Twice around the village and through the tunnel. Everyone fits in.' },
   coaster: { cat: 'ride', name: 'Roller Coaster', cost: 1200, w: 6, d: 2, h: 7.5, cap: 12, time: 0, fun: 5, thrill: 5, sick: 2, price: 8, upkeep: 50, tip: 'Place the station, then pick a ready-made coaster or draw your own track.' },
 
   burgers: { cat: 'shop', name: 'Burgers', cost: 500, w: 1, d: 1, h: 6, need: 'hunger', price: 8, stock: 2, upkeep: 25, tip: 'Fixes hungry guests.' },
   drinks: { cat: 'shop', name: 'Drinks', cost: 350, w: 1, d: 1, h: 6, need: 'thirst', price: 4, stock: 0.7, upkeep: 20, tip: 'Fixes thirsty guests. Then they need restrooms...' },
   icecream: { cat: 'shop', name: 'Ice Cream', cost: 400, w: 1, d: 1, h: 6, need: 'treat', price: 5, stock: 1, upkeep: 20, tip: 'A happy little treat.' },
+  floss: { cat: 'shop', name: 'Cotton Candy', cost: 450, w: 1, d: 1, h: 6, need: 'treat', price: 6, stock: 0.8, upkeep: 20, star: 2, tip: 'Pink, fluffy and mostly air. A very good treat.' },
+  pizza: { cat: 'shop', name: 'Pizza', cost: 700, w: 1, d: 1, h: 6, need: 'hunger', price: 10, stock: 2.5, upkeep: 30, star: 3, tip: 'Fixes hungry guests, and they pay more than for a burger.' },
   toilets: { cat: 'shop', name: 'Restrooms', cost: 300, w: 1, d: 1, h: 5, need: 'loo', price: 0, stock: 0, upkeep: 20, tip: 'Free makes guests happiest.' },
   balloons: { cat: 'shop', name: 'Balloons', cost: 450, w: 1, d: 1, h: 6, need: 'gift', price: 7, stock: 1, upkeep: 20, tip: 'Happy guests buy one and carry it around.' },
 
@@ -36,6 +42,13 @@ export const ITEMS = {
   lamp: { cat: 'nature', name: 'Lamp', cost: 20, w: 1, d: 1, h: 4, pretty: 0.6, tip: 'A nice old-fashioned lamp.' },
   gnome: { cat: 'nature', name: 'Giant Gnome', cost: 150, w: 1, d: 1, h: 6, pretty: 3, tip: 'He is watching over your park.' },
   fountain: { cat: 'nature', name: 'Fountain', cost: 280, w: 2, d: 2, h: 4, pretty: 4, tip: 'The heart of a good square.' },
+  windmill: { cat: 'nature', name: 'Windmill', cost: 220, w: 2, d: 2, h: 10, pretty: 4.5, star: 1.5, tip: 'You can see it from all over the park.' },
+  pond: { cat: 'nature', name: 'Duck Pond', cost: 320, w: 3, d: 2, h: 2, pretty: 6, star: 2.5, tip: 'Lily pads and a family of ducks.' },
+  dino: { cat: 'nature', name: 'Dino Hedge', cost: 400, w: 3, d: 2, h: 8, pretty: 7, star: 3.5, tip: 'It took a very long time to clip.' },
+  castle: { cat: 'nature', name: 'Fairy Castle', cost: 2000, w: 4, d: 3, h: 17, pretty: 16, star: 4.5, tip: 'The pride of a five star park.' },
+  goldbun: { cat: 'nature', name: 'Golden Bunny', cost: 150, w: 1, d: 1, h: 5, pretty: 4, stick: 8, tip: 'You earned this one with your stickers.' },
+  rainbow: { cat: 'nature', name: 'Rainbow', cost: 250, w: 3, d: 1, h: 7, pretty: 6, stick: 16, tip: 'You earned this one with your stickers.' },
+  statue: { cat: 'nature', name: 'Golden Builders', cost: 400, w: 2, d: 2, h: 7, pretty: 10, stick: 24, tip: 'A statue of the two best builders ever. You filled the whole sticker book!' },
 };
 for (const k in ITEMS) ITEMS[k].id = k;
 export const TABS = [['ride', 'Rides'], ['path', 'Paths'], ['shop', 'Food & shops'], ['nature', 'Pretty things']];

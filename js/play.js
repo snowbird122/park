@@ -46,7 +46,7 @@ export class Player {
     const p = this.G.p, cx = cellX(this.x), cz = cellZ(this.z), seen = new Set(); let inside = false;
     for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
       const g = at(p, i, j); if (g <= 0 || seen.has(g)) continue; seen.add(g); const b = p.things.get(g); if (!b || b.type === 'flowers' || this.G.players.some(q => q.held === b)) continue;
-      if (b.q || b.type === 'fountain') { const hx = b.w * 2 + 0.2, hz = b.d * 2 + 0.2, dx = this.x - b.x, dz = this.z - b.z, ox = hx - Math.abs(dx), oz = hz - Math.abs(dz); if (ox <= 0 || oz <= 0) continue; const o = Math.min(ox, oz), m = o < 0.7 ? o : Math.min(o, 14 * dt); if (o > 0.7) inside = true; if (ox < oz) this.x += (dx < 0 ? -m : m); else this.z += (dz < 0 ? -m : m); }
+      if (b.q || b.it.w > 1) { const hx = b.w * 2 + 0.2, hz = b.d * 2 + 0.2, dx = this.x - b.x, dz = this.z - b.z, ox = hx - Math.abs(dx), oz = hz - Math.abs(dz); if (ox <= 0 || oz <= 0) continue; const o = Math.min(ox, oz), m = o < 0.7 ? o : Math.min(o, 14 * dt); if (o > 0.7) inside = true; if (ox < oz) this.x += (dx < 0 ? -m : m); else this.z += (dz < 0 ? -m : m); }
       else { const r = b.wild ? 0.9 : b.it.near || b.type === 'lamp' ? 0.7 : 1.2, dx = this.x - b.x, dz = this.z - b.z, q = Math.hypot(dx, dz) || 0.01; if (!b.wild && q < r) { this.x += dx / q * (r - q); this.z += dz / q * (r - q); } }
     }
     this.stuck = inside ? this.stuck + dt : 0; if (this.stuck > 1.5) { const i = p.nearPath(this.x, this.z); this.x = wx(i % GW); this.z = wz(i / GW | 0); this.stuck = 0; }
@@ -232,7 +232,7 @@ export class Player {
     if (d.hit.B) { this.off(); this.mode = 'walk'; G.sound.play('back'); return; } if (d.hit.X) { this.camMode = (this.camMode + 1) % (b.track ? 4 : 3); if (this.mate && this.mate.ride === b) this.mate.camMode = this.camMode; G.sound.play('move'); }
     if (d.hit.RB) { const v = this.invite(); if (v) return this.accept(v); }
     if (b.state !== this.was) { if (b.state === 'load') this.goes++; else G.sound.play('train'); this.was = b.state; }
-    let thrill = 0; if (b.track && b.state === 'run') { const f = b.track.frame(b.s, fr); thrill = f.tan.y < -0.3 && b.v > 7 ? 1 : b.track.P && f.up.y < 0.2 ? 1 : 0; if (f.tan.y > 0.12 && b.v < 7) { this.clk = (this.clk || 0) - dt; if (this.clk <= 0) { this.clk = 0.16; G.sound.play('click'); } } } else if (b.type === 'drop' && b.state === 'run' && this.dy < -4) thrill = 1; else if (b.type === 'ship' && b.state === 'run' && Math.abs(this.dy || 0) > 7) thrill = 1;
+    let thrill = 0; if (b.track && b.state === 'run') { const f = b.track.frame(b.s, fr); thrill = f.tan.y < -0.3 && b.v > 7 ? 1 : b.track.P && f.up.y < 0.2 ? 1 : 0; if (f.tan.y > 0.12 && b.v < 7) { this.clk = (this.clk || 0) - dt; if (this.clk <= 0) { this.clk = 0.16; G.sound.play('click'); } } } else if (b.type === 'drop' && b.state === 'run' && this.dy < -4) thrill = 1; else if (b.type === 'ship' && b.state === 'run' && Math.abs(this.dy || 0) > 7) thrill = 1; else if (b.type === 'flume' && b.state === 'run' && this.dy < -2.5) thrill = 1;
     if (thrill && !this.wasT) { this.buzz(700, 0.75); if (!(G.whee > G.time)) { G.whee = G.time + 1.6; G.sound.play('whee'); } } this.wasT = thrill; if (d.hit.A && !(G.whee > G.time)) { G.whee = G.time + 1; G.sound.play('whee'); } const up = d.A || thrill ? 1 : 0; this.hands += (up - this.hands) * Math.min(1, dt * 7);
   }
   off() { // get off, or stop waiting

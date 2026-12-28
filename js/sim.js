@@ -35,7 +35,9 @@ export class Park {
   say(text, kind = 'info', x, z) { this.events.push({ text, kind, x, z }); }
   // Things to unlock: some with the best rating the park has had, some with stickers.
   can(type) { const t = ITEMS[type]; return !(t.star > (this.flags.best || 0) / 20 || t.stick > (this.flags.stickers || []).length) || this.list.some(b => b.type === type); }
-  news(quiet) { const f = this.flags, seen = f.open = f.open || {}; for (const k in ITEMS) if ((ITEMS[k].star || ITEMS[k].stick) && !seen[k] && this.can(k)) { seen[k] = 1; if (!quiet) this.say(`Surprise! You can now build: ${ITEMS[k].name}. Press X to see it`, 'goal'); } }
+  news() { const f = this.flags, seen = f.open = f.open || {}, l = []; for (const k in ITEMS) if ((ITEMS[k].star || ITEMS[k].stick) && !seen[k] && this.can(k)) { seen[k] = 1; l.push(ITEMS[k].name); } if (l.length) this.say(`Surprise! You can now build: ${l.length > 4 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0]}. Press X to see`, 'goal'); }
+  nextStar(cat) { return Object.values(ITEMS).filter(t => t.cat === cat && t.star && !this.can(t.id)).sort((a, b) => a.star - b.star)[0]; }
+  nextStick() { return Object.values(ITEMS).filter(t => t.stick && !this.can(t.id)).sort((a, b) => a.stick - b.stick)[0]; }
   has(type) { return this.list.some(b => b.type === type && b.ent); }
   pay(v, key, b) { this.cash += v; this.today[key] += v; if (key !== 'build' && key !== 'goals') this.flow += v; if (b) { if (v > 0) b.today.in += v; else if (key !== 'build') b.today.out -= v; } }
 
@@ -55,6 +57,7 @@ export class Park {
     }
     if (!msg && type !== 'path' && z0gate(cx, cz, w, d)) msg = 'Keep the gate clear';
     if (!msg && type === 'coaster') { const b = { id: -9, rot, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2), F: [], B: [] }, s = this.station(b); if (!turnRoom(s.out) || !turnRoom(flip(s.in))) msg = 'Leave room for the track to turn at both ends'; else if (!this.ramp(b, 'F') || !this.ramp(b, 'B')) msg = 'Something blocks the way out for the track. Try another spot'; }
+    if (!msg && !mv && !this.can(type)) msg = 'You have not earned this one yet';
     if (!msg && !mv && this.cash < it.cost) msg = `You need ${money(it.cost)}`;
     return { ok: !msg, msg, cost: mv ? 0 : it.cost, cells };
   }
@@ -325,9 +328,9 @@ export class Park {
   serve(g, b) {
     if (g.cash < b.price) { this.release(g, b); return; } this.spend(g, b, b.price, 'shops'); if (b.it.stock) this.pay(-b.it.stock, 'stock', b); b.served++;
     const n = b.it.need, good = b.price <= this.fair(b); if (b.lv) this.mood(g, b.lv * 2);
-    if (n === 'hunger') { g.hunger = 0; g.thirst += 12; g.trash = 4 + (this.R() * 6 | 0); this.mood(g, 5); this.think(g, 'Yum! That burger was great', 'food'); }
+    if (n === 'hunger') { g.hunger = 0; g.thirst += 12; g.trash = 4 + (this.R() * 6 | 0); this.mood(g, 5); this.think(g, b.type === 'pizza' ? 'Mmm, so much cheese!' : 'Yum! That burger was great', 'food'); }
     if (n === 'thirst') { g.thirst = 0; g.loo += 22; g.trash = 4 + (this.R() * 6 | 0); this.mood(g, 4); }
-    if (n === 'treat') { g.hunger -= 15; g.trash = 5; this.mood(g, 9); this.think(g, 'I love ice cream', 'heart'); }
+    if (n === 'treat') { g.hunger -= 15; g.trash = 5; this.mood(g, 9); this.think(g, b.type === 'floss' ? 'It is so fluffy!' : 'I love ice cream', 'heart'); }
     if (n === 'loo') { g.loo = 0; this.mood(g, b.price ? 1 : 5); }
     if (n === 'gift') { g.gift = 1 + (this.R() * 5 | 0); this.mood(g, 10); this.think(g, 'Look at my balloon!', 'heart'); }
     if (!good) this.mood(g, -2); this.release(g, b);
@@ -397,7 +400,7 @@ export class Park {
     const w = this.wanted(); if (G.length < w) this.arrive += clamp((w - G.length) / 22, 0.12, 2.2); while (this.arrive >= 1) { this.arrive--; if (G.length < MAX_GUESTS) { const g = this.spawn(); g.cash += this.entry; this.spend(g, null, this.entry, 'gate'); } }
     this.maxGuests = Math.max(this.maxGuests, G.length); this.flows.push(this.flow); this.flow = 0; if (this.flows.length > 60) this.flows.shift();
     this.happy = G.length ? G.reduce((s, g) => s + g.happy, 0) / G.length : this.happy; const types = new Set(); let pretty = 0, paths = 0; for (const b of this.list) if (b.q && b.ent && b.open) types.add(b.type); for (let i = 0; i < N; i++) if (this.grid[i] === PATH) { paths++; pretty += Math.min(3, this.pretty[i]); }
-    const target = clamp(this.happy * 0.44 + Math.min(1, types.size / 13) * 22 + clamp(pretty / paths / 2.2, 0, 1) * 13 + clamp(1 - this.litter.length / (12 + G.length * 0.25), 0, 1) * 8 + Math.min(1, this.appeal() / 65) * 13, 0, 100); this.rating += (target - this.rating) * 0.03;
+    const target = clamp(this.happy * 0.44 + Math.min(1, types.size / 13) * 22 + clamp(pretty / paths / 2.2, 0, 1) * 13 + clamp(1 - this.litter.length / (12 + G.length * 0.25), 0, 1) * 8 + Math.min(1, this.appeal() / 65) * 13, 0, 100); this.rating += (target - this.rating) * 0.03; if (G.length >= 30 && this.rating > (this.flags.best || 0)) { this.flags.best = this.rating; this.news(); }
     if (--this.wt <= 0) { this.weather = this.weather === 'sun' && this.R() < 0.75 ? 'rain' : 'sun'; this.wt = this.weather === 'rain' ? 45 + this.R() * 35 : 220 + this.R() * 220; this.say(this.weather === 'rain' ? 'It is starting to rain. Fewer guests will come' : 'The sun is out again', 'info'); }
     for (const q of GOALS) if (!this.goals[q.id]) { if (q.done(this)) { this.goals[q.id] = true; this.pay(q.pay, 'goals'); this.say(`${q.text.replace(/\..*/, '')}: done! You get ${money(q.pay)}`, 'goal'); } }
     if (this.cash < 0) { if (!this.red) { this.red = this.easy ? 30 : RED_TIME; this.say(this.easy ? 'You are out of cash! The bank will help in a moment' : 'You are out of cash! The bank will wait 2 minutes', 'red'); } else if (--this.red <= 0 && this.easy) { this.red = 0; const v = HELP - this.cash; this.pay(v, 'goals'); this.say(`The bank likes your park and gave you ${money(v)}`, 'good'); } else if (this.red <= 0) { this.closed = true; this.say('The bank has closed the park', 'closed'); } }

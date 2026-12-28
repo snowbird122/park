@@ -123,6 +123,24 @@ with sync_playwright() as p:
         while book() < 24 and n < 60: n += 1; ask('paint'); ev(f'__A.askDone({K},__j)')
         g.sim(2); ok('the book fills without doubles', n == 18 and ev(f'new Set({K}.flags.stickers).size') == 24, n); ask('paint'); ev(f'__A.askDone({K},__j)'); ok('and still pays when full', book() == 24); press(0, 'Y'); ev(f'{P}[0].panel.tab=4'); g.tick(3); g.shot('full'); press(0, 'B')
         ev(f'{K}.askT=0'); g.sim(4000); ok('they come by themselves', ev(f'{K}.flags.asks') >= 25); ok('at most two', ev(f'{K}.jobs.filter(j=>j.kind==="ask").length') <= 2)
+    if PART == 'unlock':  # things you earn with stars and stickers
+        T = lambda t: f'{K}.list.find(b=>b.type==="{t}")'; begin(); names = lambda: ev('document.getElementById("p0").innerText'); g.sim(3); put(0, 0, 40); put(1, 3, 40); ev(f'{K}.cash=90000')
+        def page(tab): press(0, 'X'); ev(f'{P}[0].panel.tab={tab};{P}[0].panel.sel=0'); g.tick(2); return names()
+        t = page(0); ok('a new park does not list what is not earned', t.count('Haunted') == 1 and 'Log Flume' not in t); ok('but says what comes next', 'Next surprise: Haunted House' in t, t[-120:]); press(0, 'B'); ok('and the rules refuse it', not ev(f'{K}.build("haunt",30,20,0).ok'))
+        t = page(3); ok('stickers are named too', 'Golden Bunny at 8 stickers' in t, t[-160:]); g.shot('locked'); press(0, 'B')
+        ev(f'(async()=>{{const D=await import("./js/demo.js");const d=D.demoPark(80);for(let i=0;i<300;i++)d.update(1/30);const o=d.save();const q=typeof o==="string"?JSON.parse(o):o;delete q.flags.best;delete q.flags.open;__game.G.begin(q);{K}.weather="sun";{K}.askT=1e9;{K}.jobT=1e9;{K}.jobs=[];{K}.cash=90000}})()'); g.sim(120); t = ev('document.body.innerText'); ok('an older park gets what it has earned', 'Surprise! You can now build' in t and ev(f'{K}.can("haunt")&&{K}.can("pizza")'), ev(f'{K}.flags.best')); g.shot('toast'); put(0, 0, 40); put(1, 3, 40)
+        t = page(0); ok('now it is listed and marked new', 'Haunted House' in t and 'New!' in t); g.shot('new'); ev(f'{P}[0].panel.sel=7'); g.tick(2); ev(f'{P}[0].panel.sel=8'); g.tick(2); g.shot('new2'); press(0, 'B'); ev(f'{K}.flags.best=100;{K}.flags.stickers=[...Array(24).keys()]'); page(3); g.shot('all3'); press(0, 'B')
+        ev(f'{K}.flags.best=100;{K}.flags.stickers=[...Array(24).keys()]'); g.sim(60); ok('nothing left to earn', ev(f'!{K}.nextStar("ride")&&!{K}.nextStick()'))
+        spot = f'''window.__put=t=>{{const p={K};for(let r=0;r<4;r++)for(let z=2;z<60;z++)for(let x=2;x<70;x++){{const c=p.check(t,x,z,r);if(!c.ok)continue;const b=p.build(t,x,z,r).b||p.list[p.list.length-1];p.links&&p.links();if(p.list.includes(b)&&b.type===t&&(b.ent||!b.q))return b;p.sell(b)}}return null}};0'''
+        ev(spot)
+        for k in ('floss', 'pizza', 'haunt', 'flume', 'train', 'windmill', 'pond', 'dino', 'castle', 'goldbun', 'rainbow', 'statue'): ok(f'{k} can be built', ev(f'!!__put("{k}")'))
+        for k, n in (('haunt', 90), ('flume', 60), ('train', 60)):
+            ev(f'(b=>{{b.broken=0;b.wear=0;{P}[0].go(b)}})({T(k)})'); 
+            for i in range(60):
+                g.sim(20)
+                if ev(f'{P}[0].on&&{T(k)}.state==="run"'): break
+            ok(f'player rides the {k}', ev(f'{P}[0].on')); g.sim(n); g.tick(20); g.shot(k + '1'); press(0, 'X'); g.sim(80); g.tick(15); g.shot(k + '2'); press(0, 'X'); g.sim(40); g.tick(15); g.shot(k + '3'); press(0, 'B'); g.sim(5)
+        n = ev(f'{K}.list.length'); ev(f'(()=>{{const o=JSON.parse(JSON.stringify({K}.save()));__game.G.begin(o)}})()'); g.sim(5); ok('all of it is saved', ev(f'{K}.list.length') == n and ev(f'["haunt","castle","statue"].every(t=>{K}.list.some(b=>b.type===t))'))
     if PART == 'move':
         T = f'{K}.list.some(b=>b.type==="coaster")'; hud = lambda: ev('document.getElementById("h0").innerText')
         begin(); put(0, -2, 24, 3.14); put(1, 6, 30); g.tick(3)

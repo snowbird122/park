@@ -38,7 +38,7 @@ const MAKE = {
   child(p) { const l = p.list.filter(b => b.q && b.ent && b.it.cat === 'ride'); const b = l[p.J() * l.length | 0]; if (!b) return null; const home = { ...outside(b), look: p.J() * 1e6 | 0 }, s = onPath(p, home.x, home.z, 34); return s && Math.hypot(s.x - home.x, s.z - home.z) > 10 && { ...s, home, b, name: NAMES[p.J() * NAMES.length | 0], look: p.J() * 1e6 | 0, yaw: 0 }; },
 };
 // Keeps a loose thing out from under rides and stalls, where nobody could reach it.
-export function pushOut(p, j) { for (const b of p.list) { if (!b.q && b.type !== 'fountain') continue; const dx = j.x - b.x, dz = j.z - b.z, ox = b.w * 2 + 0.9 - Math.abs(dx), oz = b.d * 2 + 0.9 - Math.abs(dz); if (ox <= 0 || oz <= 0) continue; if (ox < oz) j.x += dx < 0 ? -ox : ox; else j.z += dz < 0 ? -oz : oz; } }
+export function pushOut(p, j) { for (const b of p.list) { if (!b.q && b.it.w < 2) continue; const dx = j.x - b.x, dz = j.z - b.z, ox = b.w * 2 + 0.9 - Math.abs(dx), oz = b.d * 2 + 0.9 - Math.abs(dz); if (ox <= 0 || oz <= 0) continue; if (ox < oz) j.x += dx < 0 ? -ox : ox; else j.z += dz < 0 ? -oz : oz; } }
 export function addJob(p, kind) {
   const j = MAKE[kind](p); if (!j) return null; Object.assign(j, { id: ++p.jobN, kind, t: 0, life: JOBS[kind].life }); if (kind === 'crate') pushOut(p, j); p.jobs.push(j);
   const seen = p.flags.seen = p.flags.seen || {}; if (!seen[kind]) { seen[kind] = 1; p.say(JOBS[kind].how, 'job'); } return j;
