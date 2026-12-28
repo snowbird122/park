@@ -67,9 +67,13 @@ export class Park {
     if (type === 'coaster') { const b = c.b; b.paint = this.R() * PAINT.length | 0; b.name = this.coasterName(); b.F = []; b.B = []; b.L = []; b.track = null; b.credit = b.used = 0; this.indexTracks(); }
     this.links(); return c;
   }
-  // Moves a pretty thing, for free. A wild tree becomes one of the park's own, but is never worth money.
+  // Everyone off a ride and out of its line. Riders get their ticket money back.
+  empty(b) { for (const g of b.riders) { g.cash += b.price; this.pay(-b.price, 'rides', b); } for (const g of b.q.concat(b.riders)) this.release(g, b); b.q = []; b.riders = []; b.state = 'load'; b.t = b.v = 0; }
+  // A builder picks a ride or stall up (or puts it back). While it is in the air nobody can use it.
+  lift(b, up) { if (!b.q || !!b.lifted === up || !this.things.has(b.id)) return; if (up) this.empty(b); b.lifted = up; this.links(); }
+  // Moves something, for free. A wild tree becomes one of the park's own, but is never worth money.
   shift(b, cx, cz, rot = b.rot) {
-    if (b.it.cat !== 'nature') return { ok: false, msg: 'Only pretty things can be moved' }; const c = this.check(b.type, cx, cz, rot, b); if (!c.ok) return c; const fill = v => { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) this.grid[idx(x, z)] = v; };
+    if (b.type === 'coaster') return { ok: false, msg: 'A coaster is stuck to its track' }; if (b.players) return { ok: false, msg: 'Someone is riding it' }; const c = this.check(b.type, cx, cz, rot, b); if (!c.ok) return c; if (b.q) { this.empty(b); b.lifted = false; } const fill = v => { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) this.grid[idx(x, z)] = v; };
     for (const [x, z] of c.cells) { const g = this.grid[idx(x, z)]; if (g > 0 && g !== b.id) this.take(this.things.get(g)); }
     fill(0); const [w, d] = this.size(b.type, rot); Object.assign(b, { cx, cz, rot, w, d, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2) }); fill(b.id); if (b.wild) { b.wild = false; b.free = true; }
     for (const j of this.jobs) if (j.b === b) { j.x = b.x; j.z = b.z; } this.thingV++; this.links(); return c;
@@ -96,7 +100,7 @@ export class Park {
     for (const b of this.list) {
       if (!b.q) continue; let best = null, bd = 1e9; const fx = b.x + Math.sin(b.rot * Math.PI / 2) * b.w * 2, fz = b.z + Math.cos(b.rot * Math.PI / 2) * b.d * 2, tryC = (x, z) => { if (!inside(x, z) || this.grid[idx(x, z)] !== PATH) return; const d = Math.hypot(wx(x) - fx, wz(z) - fz); if (d < bd - 0.01) { bd = d; best = [x, z]; } };
       for (let x = b.cx; x < b.cx + b.w; x++) { tryC(x, b.cz + b.d); tryC(x, b.cz - 1); } for (let z = b.cz; z < b.cz + b.d; z++) { tryC(b.cx + b.w, z); tryC(b.cx - 1, z); }
-      const was = b.ent; b.ent = null; if (best) { const hx = b.w * 2 - 0.5, hz = b.d * 2 - 0.5, ex = clamp(wx(best[0]), b.x - hx, b.x + hx), ez = clamp(wz(best[1]), b.z - hz, b.z + hz); b.ent = { i: idx(...best), cx: best[0], cz: best[1], x: ex, z: ez, s: perim(b, ex, ez) }; if (this.field(b)[GATE_I] < 0) b.ent = null; }
+      const was = b.ent; b.ent = null; if (best && !b.lifted) { const hx = b.w * 2 - 0.5, hz = b.d * 2 - 0.5, ex = clamp(wx(best[0]), b.x - hx, b.x + hx), ez = clamp(wz(best[1]), b.z - hz, b.z + hz); b.ent = { i: idx(...best), cx: best[0], cz: best[1], x: ex, z: ez, s: perim(b, ex, ez) }; if (this.field(b)[GATE_I] < 0) b.ent = null; }
       if (was && !b.ent) { for (const g of b.q) this.release(g, b); b.q = []; }
     }
     this.pretty.fill(0); this.bins.fill(0); this.seats.fill(0);

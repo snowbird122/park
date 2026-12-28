@@ -56,6 +56,21 @@ with sync_playwright() as p:
         put(1, x, z); place(1, 3, 'Move'); ok('partner cannot take the same one', ev(f'!{P}[1].held') and ev(f'{P}[1].chk.b!=={P}[0].held')); press(1, 'B')
         place(1, 1, 'Remove'); put(1, x, z); g.sim(1); press(1, 'A'); g.sim(3); ok('partner removes it: hands are empty, no crash', ev(f'!{P}[0].held'), ev(f'{P}[0].err')); press(1, 'B')
         x, z = ev('[__T[2].x,__T[2].z]'); put(0, x, z + 3); press(0, 'A'); press(0, 'X'); g.tick(3); ok('opening the menu puts it back', ev(f'!{P}[0].held') and shown(2)); g.shot('menu'); press(0, 'B')
+    if PART == 'shift':  # rides and stalls
+        begin(); put(0, -2, 40); put(1, 30, 30); place(0, 0, 'Carousel'); g.sim(2); press(0, 'A'); put(0, 0, 50, 1.57); place(0, 2, 'Burger'); g.sim(2); press(0, 'A'); g.sim(900); H = lambda n=0: ev(f'{P}[{n}].help()'); T = lambda t: f'{K}.list.find(b=>b.type==="{t}")'; at = lambda t: ev(f'(b=>[b.cx,b.cz,b.rot].join())({T(t)})'); ev(f'{K}.jobs=[];{K}.jobT=1e9'); free = lambda: ev(f'{P}[0].chk.ok')
+        ok('things to move', ev(f'{K}.list.filter(b=>b.q&&b.ent).length') == 2); c0 = at('carousel'); e = ev(f'(b=>[b.ent.x+(b.ent.x-b.x)*.15,b.ent.z+(b.ent.z-b.z)*.15])({T("carousel")})'); put(0, *e); g.sim(2); press(0, 'A'); g.shot('panel'); g.pick(0, 'Move it'); g.tick(3); ok('its menu can move it', ev(f'{P}[0].held&&{P}[0].held.type') == 'carousel', H()); g.shot('held')
+        ok('nobody can use it meanwhile', ev(f'!{T("carousel")}.ent')); press(0, 'B'); g.tick(2); ok('B puts it back, open again', at('carousel') == c0 and ev(f'!!{T("carousel")}.ent')); ok('Move tool offers it', 'Pick it up' in H(), H())
+        press(0, 'A'); put(0, 3, 34, 3.14); g.sim(6); g.stick(0, 0, 1); g.sim(8); g.stick(0); g.tick(5); g.shot('carry'); press(0, 'RB'); g.tick(3); h = H(); ok('says it is free', 'free' in h, h); c = ev(f'{K}.cash')
+        for _ in range(20):
+            if free() and ev(f'!{P}[0].tip'): break
+            g.stick(0, 0, 1); g.sim(6); g.stick(0); g.sim(6)
+        press(0, 'A'); g.tick(20); ok('ride moved', at('carousel') != c0 and ev(f'!{P}[0].held&&!!{T("carousel")}.ent'), (c0, at('carousel'), H())); ok('drawn in the new place', ev(f'(b=>{{const r=__game.view.rides.get(b.id);return r.g.position.x===b.x&&r.g.position.z===b.z}})({T("carousel")})')); g.shot('moved')
+        n = ev(f'{T("carousel")}.served'); [g.sim(900, 20) for _ in range(6) if ev(f'{T("carousel")}.served') <= n]; ok('guests ride it there', ev(f'{T("carousel")}.served') > n, ev(f'(b=>[b.q.length,b.riders.length,b.state,{K}.guests.length].join())({T("carousel")})')); s0 = at('burgers'); x, z = ev(f'(b=>[b.x-3.5,b.z])({T("burgers")})'); put(0, x, z, 1.57); g.tick(2); press(0, 'A'); g.tick(1); ok('stall picked up', ev(f'{P}[0].held&&{P}[0].held.type') == 'burgers', H()); g.stick(0, 0, 1); g.sim(40); g.stick(0); g.sim(4); g.shot('stall')
+        for _ in range(20):
+            if free(): break
+            g.stick(0, 0, -1); g.sim(6); g.stick(0); g.sim(6)
+        press(0, 'A'); g.tick(9); ok('stall moved', at('burgers') != s0 and ev(f'!{P}[0].held'), (s0, at('burgers'))); press(0, 'B')
+        ev(f'{P}[1].go({T("carousel")})'); g.sim(1200, 20); ok('partner is riding', ev(f'{P}[1].mode') == 'ride'); x, z = ev(f'(b=>[b.x,b.z+b.d*2+1])({T("carousel")})'); put(0, x, z); ok('cannot take a ride my partner is on', ev(f'(b=>{{const o={P}[0].loose();return o!==b}})({T("carousel")})')); ev(f'__game.G.ui.open({P}[0],"thing",{T("carousel")})'); g.pick(0, 'Move it'); g.tick(2); ok('and its menu says why', ev(f'{P}[1].mode') == 'ride' and 'using it' in ev(f'{P}[0].err'), ev(f'{P}[0].err')); g.shot('inuse')
     if PART == 'upgrade':
         begin(); put(0, -2, 40); put(1, 6, 30); place(0, 0, 'Carousel'); g.sim(2); press(0, 'A'); put(0, 0, 50, 1.57); place(0, 2, 'Burger'); g.sim(2); press(0, 'A'); g.sim(2)
         def open_thing(t):
