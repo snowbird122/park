@@ -6,6 +6,7 @@ import { drawIcon, ICONS } from './view.js';
 import { LOOKS, LOOK_NAMES } from './models.js';
 import { CODE_ABC, CODE_LEN, store } from './save.js';
 import { key } from './play.js';
+import { STICKERS, PAGE, PAGE_PAY } from './asks.js';
 
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), hex = c => '#' + c.toString(16).padStart(6, '0');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -96,7 +97,7 @@ export class UI {
   }
 
   // ---------- The park book ----------
-  book(pl, P) { const T = ['money', 'rides', 'staff', 'guests', 'you', 'game'], V = this['book_' + T[P.tab]](pl, P); return { title: 'Park book', tabs: ['Money', 'Rides', 'Staff', 'Guests', 'You', 'Game'], hint: key('A', 'Choose') + key('S', 'Move, change') + key('LB', '') + key('RB', 'Pages') + key('B', 'Close'), ...V }; }
+  book(pl, P) { const T = ['money', 'rides', 'staff', 'guests', 'stickers', 'you', 'game'], V = this['book_' + T[P.tab]](pl, P); return { title: 'Park book', tabs: ['Money', 'Rides', 'Staff', 'Guests', 'Stickers', 'You', 'Game'], hint: key('A', 'Choose') + key('S', 'Move, change') + key('LB', '') + key('RB', 'Pages') + key('B', 'Close'), ...V }; }
   book_money(pl) {
     const p = this.G.p, y = p.past[p.past.length - 1], t = p.today, R = [['gate', 'Entry tickets'], ['rides', 'Rides'], ['shops', 'Food and shops'], ['jobs', 'Tips for little jobs'], ['upkeep', 'Upkeep and rent'], ['wages', 'Wages'], ['stock', 'Food supplies'], ['interest', 'Loan interest']], X = [['goals', 'Goal rewards'], ['build', 'Building']];
     const sum = (o, l) => l.reduce((s, [k]) => s + (o[k] || 0), 0), all = R.concat(X), rows = l => l.map(([k, n]) => `<tr><td>${n}</td><td>${plus(t[k])}</td><td>${y ? plus(y[k]) : '-'}</td></tr>`).join(''), run = p.dailyCost();
@@ -114,6 +115,10 @@ export class UI {
   book_guests() {
     const p = this.G.p, G = p.guests, n = G.length || 1, th = {}; for (const g of G) if (g.thought) { const k = g.icon + '|' + g.thought; th[k] = (th[k] || 0) + 1; } const top = Object.entries(th).sort((a, b) => b[1] - a[1]).slice(0, 6), pc = f => Math.round(G.filter(f).length / n * 100);
     return { items: [], foot: `<p class="row">Park rating ${stars(p.rating)}</p><p class="row"><span class="w">Happiness</span>${meter(p.happy / 10, '#3fae5a')}</p><p>${icon('food')} ${pc(g => g.hunger > 65)}% hungry &nbsp; ${icon('drink')} ${pc(g => g.thirst > 65)}% thirsty &nbsp; ${icon('loo')} ${pc(g => g.loo > 65)}% need a restroom</p><h3>What guests are saying</h3>${top.map(([k, c]) => { const [i, t] = k.split('|'); return `<p>${icon(i)} ${esc(t)} <small>× ${c}</small></p>`; }).join('') || '<p>Nobody has said anything yet.</p>'}` };
+  }
+  book_stickers(pl, P) {
+    const f = this.G.p.flags, S = f.stickers || [], i = clamp(P.sel, 0, STICKERS.length - 1), r = i / PAGE | 0, have = STICKERS.filter((s, k) => (k / PAGE | 0) === r && S.includes(k)).length;
+    return { cols: PAGE, album: true, sub: `<b>${S.length}</b> of ${STICKERS.length} stickers`, items: STICKERS.map(([n, k], i) => ({ html: S.includes(i) ? `<img src="${pics[k] || pics.heart}">` : '<b>?</b>' })), foot: `<p><b>${S.includes(i) ? STICKERS[i][0] : 'Not found yet'}</b></p><p>${have === PAGE ? 'This row is full. Well done!' : `This row: ${have} of ${PAGE}. Fill it to get ${money(PAGE_PAY[r])}.`}</p><p>Look for guests with a blue ! over their head and do what they ask. Each one gives you a sticker.</p>` };
   }
   book_you(pl) {
     const G = this.G, more = pl.mate ? [{ l: 'Stop playing', v: '<small>The other player keeps going</small>', sure: true, act: () => { pl.off(); pl.fresh(); pl.dev = null; } }] : []; return { items: Object.keys(LOOKS).map(k => ({ l: LOOK_NAMES[k], v: `<span class="pick"><em>◀</em>${typeof LOOKS[k][0] === 'number' ? `<span class="sw" style="background:${hex(LOOKS[k][pl.look[k]])}"></span>` : LOOKS[k][pl.look[k]]}<em>▶</em></span>`, go: d => { const n = LOOKS[k].length; pl.look[k] = (pl.look[k] + d + n) % n; G.view.builders[pl.n].dress(pl.look); store.set('look' + pl.n, JSON.stringify(pl.look)); } })).concat(more), foot: '<p>Dress up your builder. It saves by itself.</p>' };
@@ -143,7 +148,7 @@ export class UI {
   // ---------- Drawing it all ----------
   html(who) {
     const V = this.make(who), P = who.panel, n = V.items.length; P.sel = clamp(P.sel, 0, Math.max(0, n - 1)); let h = `<h2>${V.title}</h2>`; if (V.tabs) h += `<div class="tabs">${V.tabs.map((t, i) => `<span class="${i === P.tab ? 'on' : ''}">${t}</span>`).join('')}</div>`; if (V.sub) h += `<div class="sub">${V.sub}</div>`;
-    if (V.cols) h += `<div class="grid ${V.letters ? 'letters' : n > 8 ? 'many' : ''}" style="--c:${V.cols}">${V.items.map((q, i) => `<div class="card ${i === P.sel ? 'on' : ''}">${q.html}</div>`).join('')}</div>`;
+    if (V.cols) h += `<div class="grid ${V.letters ? 'letters' : V.album ? 'album' : n > 8 ? 'many' : ''}" style="--c:${V.cols}">${V.items.map((q, i) => `<div class="card ${i === P.sel ? 'on' : ''}">${q.html}</div>`).join('')}</div>`;
     else if (n) { const max = 8, a = clamp(P.sel - 4, 0, Math.max(0, n - max)); h += `<div class="list">${a > 0 ? '<em class="more">▲</em>' : ''}${V.items.slice(a, a + max).map((q, i) => `<div class="item ${i + a === P.sel ? 'on' : ''} ${q.dim ? 'dim' : ''}"><span>${q.l}</span><span>${q.sure && P.sure === i + a ? `<b class="neg">${q.sure === true ? 'Sure? Press A again' : q.sure}</b>` : q.v}</span></div>`).join('')}${a + max < n ? '<em class="more">▼</em>' : ''}</div>`; }
     if (V.foot) h += `<div class="foot">${V.foot}</div>`; if (who.errT > 0) h += `<div class="oopsy">${who.err}</div>`; return h + `<div class="keys">${V.hint}</div>`;
   }

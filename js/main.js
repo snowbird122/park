@@ -110,6 +110,7 @@ let coinT = 0, lastRed = 0;
 function events() {
   const p = G.p, E = p.events; if (!E.length) return; for (const e of E) {
     if (e.kind === 'cash') { view.coin(e.x, e.z); if (coinT <= 0) { coinT = 0.3; sound.play('coin'); } continue; } if (G.scene !== 'play' || G.test) continue;
+    if (e.kind === 'got') { sound.play('good'); const q = G.players[e.n]; q.yay = 'Got it! Now take it back'; q.yayT = 2.2; q.buzz(80, 0.3); continue; } if (e.kind === 'thanks') { G.toast(e.text, 'goal'); sound.play('goal'); view.confetti(e.x, 2.5, e.z, 60); for (const q of G.players) if (q.joined) q.buzz(200, 0.5); continue; }
     if (e.kind === 'day') { const y = p.past[p.past.length - 1], v = profit(y); G.toast(`Day ${p.day}. Yesterday the park ${v >= 0 ? 'made' : 'lost'} ${money(Math.abs(v))}, not counting building and rewards`, v >= 0 ? 'good' : 'bad'); continue; }
     if (e.text) G.toast(e.text, e.kind); sound.play({ goal: 'goal', good: 'good', bad: 'bad', red: 'alarm', closed: 'closed', no: 'no', job: 'join' }[e.kind] || 'move'); if (e.kind === 'goal') for (const q of G.players) if (q.joined) { view.confetti(q.x, q.y + 3, q.z, 60); q.buzz(300, 0.6); }
     if (e.kind === 'closed') { G.calm(); store.set('save', JSON.stringify(p.save())); G.ui.middle('over'); }

@@ -26,10 +26,10 @@ export const held = (p, j) => j.by !== undefined && p.time - j.byT < 0.4; // som
 export function hold(p, j, who) { j.by = who; j.byT = p.time; }
 
 // A spot on a path guests can reach, `far` metres or more from (x, z).
-function onPath(p, x, z, far) {
+export function onPath(p, x, z, far) {
   const f = p.field(null); for (let k = 0; k < 60; k++) { const i = p.J() * GW * GH | 0, X = wx(i % GW), Z = wz(i / GW | 0); if (f[i] < 0 || (i / GW | 0) > GATE[1] - 3) continue; if (far && Math.hypot(X - x, Z - z) < far * (1 - k / 60)) continue; return { x: X + (p.J() - 0.5) * 1.6, z: Z + (p.J() - 0.5) * 1.6 }; } return null;
 }
-const outside = b => ({ x: b.ent.x + (wx(b.ent.cx) - b.ent.x) * 1.1, z: b.ent.z + (wz(b.ent.cz) - b.ent.z) * 1.1 }); // on the path by its entrance
+export const outside = b => ({ x: b.ent.x + (wx(b.ent.cx) - b.ent.x) * 1.1, z: b.ent.z + (wz(b.ent.cz) - b.ent.z) * 1.1 }); // on the path by its entrance
 const MAKE = {
   water(p) { const l = p.list.filter(b => b.type === 'flowers' && !p.jobs.some(j => j.b === b)); const b = l[p.J() * l.length | 0]; return b && { b, x: b.x, z: b.z, fix: 0 }; },
   photo(p) { const s = onPath(p); return s && { ...s, look: p.J() * 1e6 | 0, yaw: p.J() * 6.28 }; },
@@ -38,7 +38,7 @@ const MAKE = {
   child(p) { const l = p.list.filter(b => b.q && b.ent && b.it.cat === 'ride'); const b = l[p.J() * l.length | 0]; if (!b) return null; const home = { ...outside(b), look: p.J() * 1e6 | 0 }, s = onPath(p, home.x, home.z, 34); return s && Math.hypot(s.x - home.x, s.z - home.z) > 10 && { ...s, home, b, name: NAMES[p.J() * NAMES.length | 0], look: p.J() * 1e6 | 0, yaw: 0 }; },
 };
 // Keeps a loose thing out from under rides and stalls, where nobody could reach it.
-function pushOut(p, j) { for (const b of p.list) { if (!b.q && b.type !== 'fountain') continue; const dx = j.x - b.x, dz = j.z - b.z, ox = b.w * 2 + 0.9 - Math.abs(dx), oz = b.d * 2 + 0.9 - Math.abs(dz); if (ox <= 0 || oz <= 0) continue; if (ox < oz) j.x += dx < 0 ? -ox : ox; else j.z += dz < 0 ? -oz : oz; } }
+export function pushOut(p, j) { for (const b of p.list) { if (!b.q && b.type !== 'fountain') continue; const dx = j.x - b.x, dz = j.z - b.z, ox = b.w * 2 + 0.9 - Math.abs(dx), oz = b.d * 2 + 0.9 - Math.abs(dz); if (ox <= 0 || oz <= 0) continue; if (ox < oz) j.x += dx < 0 ? -ox : ox; else j.z += dz < 0 ? -oz : oz; } }
 export function addJob(p, kind) {
   const j = MAKE[kind](p); if (!j) return null; Object.assign(j, { id: ++p.jobN, kind, t: 0, life: JOBS[kind].life }); if (kind === 'crate') pushOut(p, j); p.jobs.push(j);
   const seen = p.flags.seen = p.flags.seen || {}; if (!seen[kind]) { seen[kind] = 1; p.say(JOBS[kind].how, 'job'); } return j;
@@ -46,7 +46,7 @@ export function addJob(p, kind) {
 export function jobsTick(p, dt) {
   for (let i = p.jobs.length - 1; i >= 0; i--) {
     const j = p.jobs[i], busy = held(p, j); if (!busy) j.t += dt;
-    if (j.t > j.life && !(j.fix > 0) || j.b && !p.things.has(j.b.id) || j.b && j.kind !== 'water' && !j.b.ent) { p.jobs.splice(i, 1); continue; }
+    if (j.t > j.life && !(j.fix > 0) || j.b && !p.things.has(j.b.id) || j.b && j.kind !== 'water' && !j.b.ent && !(j.on && j.b.lifted)) { p.jobs.splice(i, 1); continue; }
     if (j.kind === 'hat') { // drifts and tumbles between gusts
       j.x += j.vx * dt; j.z += j.vz * dt; const v = Math.hypot(j.vx, j.vz), k = Math.exp(-dt * 1.3); j.vx *= k; j.vz *= k; j.spin += v * dt * 0.7; j.y = Math.min(1.2, v * 0.13) * Math.abs(Math.sin(j.t * 7)); if (j.rest > 0) j.rest -= dt; if (v < 4) pushOut(p, j);
       if (Math.abs(j.x) > EX) { j.x = clamp(j.x, -EX, EX); j.vx *= -0.8; } if (j.z < ZMIN + 3 || j.z > ZMAX - 3) { j.z = clamp(j.z, ZMIN + 3, ZMAX - 3); j.vz *= -0.8; }

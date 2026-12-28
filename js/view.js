@@ -19,7 +19,7 @@ const yawM = (o, x, y, z, a, s = 1, sy = s) => { const c = Math.cos(a), n = Math
 const pop = t => t >= 1 ? 1 : 1 - Math.pow(1 - t, 3) + Math.sin(t * Math.PI) * 0.22;
 
 // ---------- Little pictures that float over heads ----------
-export const ICONS = ['sad', 'heart', 'home', 'loo', 'drink', 'food', 'sick', 'money', 'wait', 'scared', 'bored', 'litter', 'coin', 'broken', 'nopath', 'soon', 'water', 'camera', 'hat', 'crate', 'child', 'family'];
+export const ICONS = ['sad', 'heart', 'home', 'loo', 'drink', 'food', 'sick', 'money', 'wait', 'scared', 'bored', 'litter', 'coin', 'broken', 'nopath', 'soon', 'water', 'camera', 'hat', 'crate', 'child', 'family', 'ask', 'gift'];
 export function drawIcon(c, name, x, y, s) { // s: size in pixels
   c.save(); c.translate(x + s / 2, y + s / 2); c.scale(s / 100, s / 100); c.lineCap = c.lineJoin = 'round';
   const disc = (px, py, r, f) => { c.fillStyle = f; c.beginPath(); c.arc(px, py, r, 0, TAU); c.fill(); }, line = (w, col, ...p) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.stroke(); }, poly = (f, ...p) => { c.fillStyle = f; c.beginPath(); c.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.closePath(); c.fill(); };
@@ -46,6 +46,8 @@ export function drawIcon(c, name, x, y, s) { // s: size in pixels
   if (name === 'camera') { poly(D, -29, -13, -13, -13, -9, -22, 9, -22, 13, -13, 29, -13, 29, 21, -29, 21); disc(0, 4, 14, '#fff'); disc(0, 4, 9, '#3fb7c9'); disc(21, -6, 3, '#ffd23d'); }
   if (name === 'hat') { oval(0, 12, 32, 9, '#e2b13c'); poly('#ffc23d', -17, 10, -13, -18, 13, -18, 17, 10); oval(0, -18, 13, 5, '#ffc23d'); poly('#ff5a4e', -17, 9, -16, 0, 16, 0, 17, 9); }
   if (name === 'crate') { poly('#c98a4b', -25, -23, 25, -23, 25, 25, -25, 25); line(6, '#8a5a2b', -22, -20, 22, -20, 22, 22, -22, 22, -22, -20, 22, 22); }
+  if (name === 'ask') { disc(0, 0, 45, '#5a55e0'); c.fillStyle = '#fff'; c.font = '900 66px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('!', 0, 4); }
+  if (name === 'gift') { poly('#ff7eb0', -24, -10, 24, -10, 24, 26, -24, 26); poly('#ffc23d', -5, -10, 5, -10, 5, 26, -5, 26); poly('#ff5a9a', -27, -18, 27, -18, 27, -8, -27, -8); disc(-9, -25, 8, '#ffc23d'); disc(9, -25, 8, '#ffc23d'); }
   if (name === 'child') { face('#ffd9b8'); arc(0, 21, 10, 1.15 * Math.PI, 1.85 * Math.PI); oval(15, 7, 5, 8, '#3f8cff'); }
   if (name === 'family') { for (const [x, y, r, f] of [[-14, -14, 10, '#ff5a4e'], [14, -14, 10, '#3f8cff'], [0, 4, 8, '#ffc23d']]) { disc(x, y, r, '#f3c19a'); poly(f, x - r, y + r + 2, x + r, y + r + 2, x + r + 2, 27, x - r - 2, 27); } }
   c.restore();
@@ -177,6 +179,7 @@ export class View {
       if (j.kind === 'photo') { for (const g of crew(j, j)) fig(g, j.x + g.dx, j.z + g.dz - 0.3, g.dx * -0.25); mark('camera', j.x, 3.6, j.z); }
       if (j.kind === 'hat') { this.hats.setMatrixAt(nh, m4.compose(v3.set(j.x, 0.12 + j.y, j.z), Q.setFromAxisAngle(S.set(0.35, 1, 0.2).normalize(), j.spin * 2), S.set(1.25, 1.25, 1.25))); this.hats.setColorAt(nh++, col.set(GIFTS[j.look % 5])); mark('hat', j.x, 2.3 + j.y, j.z, 1.8); }
       if (j.kind === 'crate') { this.crates.setMatrixAt(nc++, yawM(m4, j.x, 0.05 + (j.y || 0), j.z, j.yaw || 0)); if (h) mark('crate', j.b.x, Math.min(j.b.it.h + 1.5, 9), j.b.z, 3); else mark('crate', j.x, 2.6, j.z); }
+      if (j.kind === 'ask') { const ride = j.want === 'ride' && j.ran > 0; if (!ride) { j.me = j.me || { size: 0.86 + j.look % 5 * 0.04, look: j.look }; fig(j.me, j.x, j.z, j.yaw, j.v > 0.3 ? 1 : 0); mark(j.on ? j.want === 'snack' && j.got !== undefined ? 'heart' : 'wait' : 'ask', j.x, 3, j.z, j.on ? 1.6 : 2.6); } if (j.on && j.b && !ride && !j.b.lifted && !(j.got !== undefined)) mark('heart', j.b.x, Math.min(j.b.it.h + 1.5, 9), j.b.z, 3); if (j.got !== undefined) { const o = p.folk[j.got]; if (o) mark(j.b.it.need === 'thirst' ? 'drink' : j.b.it.need === 'gift' ? 'gift' : 'food', o.x, o.y + 3.3, o.z, 1.7); } }
       if (j.kind === 'child') { j.me = j.me || { size: 0.62, look: j.look }; fig(j.me, j.x, j.z, j.yaw, h && j.v > 0.5 ? 1 : 0); if (!h) mark('child', j.x, 2.6, j.z); for (const g of crew(j, j.home).slice(0, 2)) fig(g, j.home.x + g.dx, j.home.z + g.dz, 0); mark('family', j.home.x, 3.4, j.home.z, h ? 3 : 1.6); } }
     this.hats.count = nh; if (nh) this.hats.instanceMatrix.needsUpdate = this.hats.instanceColor.needsUpdate = true; this.crates.count = nc; if (nc) this.crates.instanceMatrix.needsUpdate = true;
     for (const k in C) { const q = C[k]; q.count = n; q.instanceMatrix.clearUpdateRanges(); q.instanceMatrix.addUpdateRange(0, n * 16); q.instanceMatrix.needsUpdate = true; if (recol) q.instanceColor.needsUpdate = true; }

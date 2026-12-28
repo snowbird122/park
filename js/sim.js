@@ -2,6 +2,7 @@
 import { GW, GH, CX, CZ, OLD, OX, OZ, XMAX, ZMIN, ZMAX, GATE, wx, wz, cellX, cellZ, DAY, ITEMS, LOAN_START, LOAN_MAX, LOAN_STEP, INTEREST, FREE_DAYS, RENT, STAFF, RED_TIME, MAX_GUESTS, NAMES, COASTER_NAMES, PAINT, GOALS, SHAPES, TOP, LIFT } from './data.js';
 import { Track, connect, extend, loop, flip, speeds, LOW, STATION_LEN, LOOP_SPEED } from './track.js';
 import { jobsTick, jobPaid, SWEEP_TIP, FIX_TIP } from './jobs.js';
+import { asksTick } from './asks.js';
 
 export function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const N = GW * GH, idx = (x, z) => z * GW + x, inside = (x, z) => x >= 0 && z >= 0 && x < GW && z < GH, D4 = [[0, 1], [1, 0], [0, -1], [-1, 0]];
@@ -22,7 +23,8 @@ export class Park {
     this.cash = LOAN_START; this.loan = LOAN_START; this.day = 1; this.clock = 0; this.time = 0; this.entry = 5; this.rating = 50; this.happy = 65; this.red = 0; this.closed = false;
     this.today = books(); this.past = []; this.goals = {}; this.flags = {}; this.weather = 'sun'; this.wt = 240; this.arrive = 0; this.tick = 0; this.snaps = []; this.fields = new Map();
     this.pathV = 1; this.thingV = 1; this.trackV = 1; this.low = new Float32Array(N).fill(99); this.hold = new Float32Array(N).fill(99); this.hash = new Map(); this.pretty = new Float32Array(N); this.bins = new Uint8Array(N); this.seats = new Uint8Array(N); this.mess = new Uint8Array(N); this.maxGuests = 0;
-    this.jobs = []; this.jobT = 25; this.jobN = 0; this.J = rng(seed + 4242); this.flow = 0; this.flows = [];
+    this.jobs = []; this.jobT = 25; this.jobN = 0; this.J = rng(seed + 4242); this.askT = 40; this.folk = [null, null]; this.hops = [-9, -99]; this.flow = 0; // folk: where the two builders are walking. hops: when they last jumped
+    this.flows = [];
     if (!bare) this.start();
   }
   start() {
@@ -31,6 +33,9 @@ export class Park {
     this.woods(this.R); this.links();
   }
   say(text, kind = 'info', x, z) { this.events.push({ text, kind, x, z }); }
+  // Things to unlock: some with the best rating the park has had, some with stickers.
+  can(type) { const t = ITEMS[type]; return !(t.star > (this.flags.best || 0) / 20 || t.stick > (this.flags.stickers || []).length) || this.list.some(b => b.type === type); }
+  news(quiet) { const f = this.flags, seen = f.open = f.open || {}; for (const k in ITEMS) if ((ITEMS[k].star || ITEMS[k].stick) && !seen[k] && this.can(k)) { seen[k] = 1; if (!quiet) this.say(`Surprise! You can now build: ${ITEMS[k].name}. Press X to see it`, 'goal'); } }
   has(type) { return this.list.some(b => b.type === type && b.ent); }
   pay(v, key, b) { this.cash += v; this.today[key] += v; if (key !== 'build' && key !== 'goals') this.flow += v; if (b) { if (v > 0) b.today.in += v; else if (key !== 'build') b.today.out -= v; } }
 
@@ -345,7 +350,7 @@ export class Park {
     for (const b of this.list) if (b.q) this.run(b, dt);
     if (this.guests.some(g => g.state === 'gone')) this.guests = this.guests.filter(g => g.state !== 'gone');
     for (const s of this.staff) this.work(s, dt);
-    jobsTick(this, dt);
+    jobsTick(this, dt); asksTick(this, dt);
     if (this.tick >= 1) { this.tick -= 1; this.second(); }
     if (this.clock >= DAY) { this.clock -= DAY; this.newDay(); }
   }

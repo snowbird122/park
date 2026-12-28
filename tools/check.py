@@ -5,7 +5,7 @@ PART = sys.argv[2]
 with sync_playwright() as p:
     g = Game(p, sys.argv[1], sys.argv[3] if len(sys.argv) > 3 else None, os.environ.get('VIEW', '640x360')); ev, ok, press = g.ev, g.ok, g.press; P = '__game.G.players'; K = '__game.G.p'
     def begin(two=True):
-        g.unlock(); press(0, 'A'); g.pick(0, 'Start a'); two and press(1, 'A'); ev(f'{K}.weather="sun"')
+        g.unlock(); press(0, 'A'); g.pick(0, 'Start a'); two and press(1, 'A'); ev(f'{K}.weather="sun";{K}.askT=1e9')  # guests asking for things would get in the way of A
     def put(n, x, z, yaw=3.1416): ev(f'Object.assign({P}[{n}],{{x:{x},z:{z},yaw:{yaw}}})')
     def place(pad, tab, name):  # through the real menu
         press(pad, 'X')
@@ -34,12 +34,12 @@ with sync_playwright() as p:
         put(1, 10, 44); place(1, 1, 'Path'); n = ev(f'{K}.grid.filter(v=>v===-1).length'); g.hold(1, 'A'); g.stick(1, 1, 0); g.sim(60); g.hold(1, 'A', False); g.stick(1); ok('holding A lays path', ev(f'{K}.grid.filter(v=>v===-1).length') >= n + 3, ev(f'{K}.grid.filter(v=>v===-1).length') - n); g.shot('path'); press(1, 'B')
         place(1, 3, 'Flower'); g.hold(1, 'A'); g.stick(1, -1, 0); g.sim(50); g.hold(1, 'A', False); g.stick(1); ok('holding A plants a row', ev(f'{K}.list.filter(b=>b.type==="flowers").length') >= 3); press(1, 'B')
         place(1, 1, 'Remove'); put(1, *ev(f'(()=>{{const b={K}.list.find(b=>b.type==="flowers");return [b.x,b.z]}})()')); n = ev(f'{K}.list.length'); g.hold(1, 'A'); g.sim(2); g.hold(1, 'A', False); ok('remove tool works', ev(f'{K}.list.length') == n - 1); g.shot('remove'); press(1, 'B')
-        g.sim(1500); g.shot('guests'); ok('guests come', ev(f'{K}.guests.length') > 5, ev(f'{K}.guests.length'))
+        g.sim(1500); g.shot('guests'); ev(f'{K}.askT=1e9;{K}.jobs=[]'); ok('guests come', ev(f'{K}.guests.length') > 5, ev(f'{K}.guests.length'))
         b = ev(f'(()=>{{const b={K}.list.find(b=>b.type==="carousel");b.broken=true;b.fix=0;return [b.x,b.z,b.ent.x,b.ent.z]}})()'); put(0, b[2] + (b[2] - b[0]) * .15, b[3] + (b[3] - b[1]) * .15); g.sim(2); g.shot('broken'); g.hold(0, 'A'); g.sim(120); g.hold(0, 'A', False); g.sim(2); ok('holding A fixes a broken ride', not ev(f'{K}.list.find(b=>b.type==="carousel").broken'))
-        press(0, 'A'); ok('A opens its panel', ev(f'{P}[0].panel&&{P}[0].panel.kind') == 'thing'); pr = ev(f'{P}[0].panel.b.price'); g.nav(0, 0, 1); g.nav(0, 1, 0, 2); ok('price goes up', ev(f'{P}[0].panel.b.price') == pr + 2); g.nav(0, -1, 0, 2); g.shot('panel')
+        press(0, 'A'); ok('A opens its panel', ev(f'{P}[0].panel&&{P}[0].panel.kind') == 'thing', ev(f'{P}[0].help()+JSON.stringify({K}.jobs.map(j=>[j.kind,j.x,j.z]))+{P}[0].x+","+{P}[0].z')); pr = ev(f'{P}[0].panel.b.price'); g.nav(0, 0, 1); g.nav(0, 1, 0, 2); ok('price goes up', ev(f'{P}[0].panel.b.price') == pr + 2); g.nav(0, -1, 0, 2); g.shot('panel')
         g.pick(0, 'Ride it'); g.sim(1500, 20); ok('player gets on', ev(f'{P}[0].mode') == 'ride'); press(1, 'RB'); g.sim(1500); ok('partner joins with RB', ev(f'{P}[1].on&&{P}[1].ride==={P}[0].ride')); g.tick(20); g.shot('ride1'); press(0, 'X'); g.tick(20); g.shot('ride2'); press(0, 'X'); g.tick(20); g.shot('ride3'); press(0, 'B'); press(1, 'B'); ok('both get off', ev(f'{P}.every(q=>q.mode==="walk"&&!q.on)')); ok('no seats left taken', ev(f'{K}.list.every(b=>!b.players)'))
         press(0, 'Y'); press(1, 'Y')
-        for t in range(6): g.shot(f'book{t}'); press(0, 'RB'); press(1, 'RB'); t == 2 and press(1, 'RB')
+        for t in range(7): g.shot(f'book{t}'); press(0, 'RB'); press(1, 'RB'); t == 2 and press(1, 'RB')
         ok('book pages turn', ev(f'{P}[0].panel.tab') == 0); press(0, 'B'); press(1, 'B'); ok('B closes', ev(f'{P}.every(q=>!q.panel)'))
         ev('__pads[0].connected=false'); g.sim(3); ev('__pads.push({...__pads[0],index:2,connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))})'); g.sim(1); press(2, 'A'); ok('a reconnected pad takes over', ev(f'{P}[0].dev') == 'p2')
     if PART == 'pretty':
@@ -99,7 +99,30 @@ with sync_playwright() as p:
         press(0, 'X'); ok('menus still open while leading', ev(f'!!{P}[0].panel')); press(0, 'B'); g.sim(3); ok('and the child waits', ev(f'{P}[0].carry===__j')); c = ev(f'{K}.cash'); put(0, *ev('[__j.home.x-2.5,__j.home.z+3]')); g.shot('home'); put(0, *ev('[__j.home.x,__j.home.z+1]')); g.sim(3); paid('child', 60, c); g.shot('homed')
         ok('jobs are counted', ev(f'{K}.flags.jobs') == 5, ev(f'{K}.flags.jobs')); n = ev(f'{K}.guests.length'); ev(f'{K}.jobT=0'); g.sim(4000); ok('jobs turn up by themselves', ev(f'{K}.jobN') > 7, ev(f'{K}.jobN')); ok('never too many', ev(f'{K}.jobs.length') <= 4)
         T = ev('document.getElementById("hud").textContent'); ok('top line says earning or losing', 'a day' in T, T); T = ev('document.getElementById("goal").textContent'); ok('helper has a tip', 'Tip:' in T, T); g.shot('hud'); ev(f'{K}.day=6'); press(0, 'Y'); g.shot('money'); press(0, 'B')
-        ev('__game.G.toTitle()'); g.tick(2); g.shot('start'); ev('__game.G.begin(null,null,true)'); g.sim(3); ok('relaxed park', ev(f'{K}.easy')); ev(f'{K}.cash=-200'); g.sim(1200); ok('the bank helps instead of closing', ev(f'{K}.cash') > 1000 and not ev(f'{K}.closed'), ev(f'{K}.cash')); press(0, 'Y'); ev(f'{P}[0].panel.tab=5'); g.shot('game'); g.pick(0, 'Money'); ok('money can be switched to normal', not ev(f'{K}.easy'))
+        ev('__game.G.toTitle()'); g.tick(2); g.shot('start'); ev('__game.G.begin(null,null,true)'); g.sim(3); ok('relaxed park', ev(f'{K}.easy')); ev(f'{K}.cash=-200'); g.sim(1200); ok('the bank helps instead of closing', ev(f'{K}.cash') > 1000 and not ev(f'{K}.closed'), ev(f'{K}.cash')); press(0, 'Y'); ev(f'{P}[0].panel.tab=6'); g.shot('game'); g.pick(0, 'Money'); ok('money can be switched to normal', not ev(f'{K}.easy'))
+    if PART == 'asks':  # guests who ask for something, and the sticker book
+        begin(); ev(f'(async()=>{{const [J,D]=await Promise.all([import("./js/asks.js"),import("./js/demo.js")]);window.__A=J;const o=D.demoPark(60).save();__game.G.begin(typeof o==="string"?JSON.parse(o):o);{K}.weather="sun";{K}.jobs.length=0;{K}.jobT={K}.askT=1e9;{K}.cash=9000;{K}.guests.length=60}})()'); g.sim(3); put(0, 0, 40); put(1, 3, 40); g.sim(2)
+        HELP = lambda n=0: ev(f'{P}[{n}].help()'); book = lambda: ev(f'({K}.flags.stickers||[]).length')
+        def ask(w): ev(f'{K}.jobs.length=0'); ev(f'(()=>{{window.__j=null;for(let i=0;i<20&&!__j;i++)window.__j=__A.addAsk({K},"{w}",{{x:0,z:44}})}})()'); return ev('!!__j')
+        def yes(n=0): put(n, *ev('[__j.x,__j.z+1.6]')); g.tick(2); h = HELP(n); press(n, 'A'); return 'sure' in h and ev('__j.on')
+        def done(w, s, c): ok(f'{w}: done, paid and a new sticker', ev(f'!{K}.jobs.includes(__j)') and book() == s + 1 and ev(f'{K}.cash') > c + 20, (book(), s))
+        ok('a guest wants flowers', ask('plant')); put(0, 14, 44); ev(f'{P}[1].x=60'); g.sim(150); ok('they walk up to you', ev(f'Math.hypot(__j.x-{P}[0].x,__j.z-{P}[0].z)') < 3.5); g.tick(3); g.shot('ask'); ok('and say it', 'Could you put' in HELP(), HELP()); ok('A says yes', yes()); g.tick(3); ok('help shows the way', 'Put ' in HELP(), HELP()); put(0, 0, 44); g.tick(5); g.shot('wish'); s, c = book(), ev(f'{K}.cash')
+        ev(f'(()=>{{const p={K},b=__j.b;for(let r=1;r<3;r++)for(let z=b.cz-r;z<b.cz+b.d+r;z++)for(let x=b.cx-r;x<b.cx+b.w+r;x++)if(p.build(__j.item,x,z,0).ok)return}})()'); g.sim(2); done('plant', s, c); g.tick(4); g.shot('sticker')
+        ok('come ride with me', ask('ride')); ok('yes to the ride', yes()); s, c = book(), ev(f'{K}.cash'); ev(f'{K}.cash=9000'); ev(f'{P}[0].go(__j.b)'); g.sim(30); g.shot('ridewith'); 
+        for i in range(40):
+            g.sim(50)
+            if not ev(f'{K}.jobs.includes(__j)'): break
+        done('ride', s, 8000); ev(f'(q=>{{q.off();q.mode="walk"}})({P}[0])'); g.sim(5)
+        ok('fetch a snack', ask('snack')); ok('yes to the snack', yes()); s, c = book(), ev(f'{K}.cash'); put(0, *ev('[__j.b.x,__j.b.z+3]')); g.sim(3); ok('picked up', ev('__j.got') == 0); g.tick(3); g.shot('snack'); ok('help says take it back', 'Take the' in HELP(), HELP()); put(0, *ev('[__j.x+1,__j.z+1]')); g.sim(3); done('snack', s, c)
+        ok('lost guest', ask('lead')); ok('yes to leading', yes() and ev(f'{P}[0].carry===__j')); s, c = book(), ev(f'{K}.cash'); g.tick(2); g.shot('leadask'); ev('(()=>{__j.x=__j.home.x;__j.z=__j.home.z})()'); put(0, *ev('[__j.home.x,__j.home.z+1]')); g.sim(4); done('lead', s, c)
+        ok('new colors', ask('paint')); ok('yes to colors', yes()); s, c = book(), ev(f'{K}.cash'); ev('__j.b.paint=((__j.b.paint|0)+1)%6'); g.sim(2); done('paint', s, c)
+        ok('jump together', ask('hop')); ok('yes to jumping', yes()); s, c = book(), ev(f'{K}.cash'); put(1, *ev('[__j.x-1.5,__j.z+1.5]')); g.sim(15); press(0, 'A'); g.sim(20); ok('one alone is not enough', ev(f'{K}.jobs.includes(__j)')); g.hold(0, 'A'); g.hold(1, 'A'); g.sim(2); g.hold(0, 'A', False); g.hold(1, 'A', False); g.sim(3); done('hop', s, c); g.tick(3); g.shot('hop')
+        ok('no thanks is fine', ask('hop')); put(0, 60, 0); put(1, 60, 4); g.sim(4000); ok('they give up by themselves', ev(f'!{K}.jobs.includes(__j)'))
+        press(0, 'Y'); ev(f'{P}[0].panel.tab=4'); g.tick(3); g.shot('book'); ok('book counts them', '<b>6</b> of 24' in ev('document.getElementById("p0").innerHTML')); press(0, 'B')
+        n = 0
+        while book() < 24 and n < 60: n += 1; ask('paint'); ev(f'__A.askDone({K},__j)')
+        g.sim(2); ok('the book fills without doubles', n == 18 and ev(f'new Set({K}.flags.stickers).size') == 24, n); ask('paint'); ev(f'__A.askDone({K},__j)'); ok('and still pays when full', book() == 24); press(0, 'Y'); ev(f'{P}[0].panel.tab=4'); g.tick(3); g.shot('full'); press(0, 'B')
+        ev(f'{K}.askT=0'); g.sim(4000); ok('they come by themselves', ev(f'{K}.flags.asks') >= 25); ok('at most two', ev(f'{K}.jobs.filter(j=>j.kind==="ask").length') <= 2)
     if PART == 'move':
         T = f'{K}.list.some(b=>b.type==="coaster")'; hud = lambda: ev('document.getElementById("h0").innerText')
         begin(); put(0, -2, 24, 3.14); put(1, 6, 30); g.tick(3)
@@ -186,11 +209,11 @@ with sync_playwright() as p:
         ev('''void 0;window.__fakeNet=async(u,o)=>{const k=u.replace(/\\/json.*/,'').replace(/\\?.*/,'');if(o&&o.body!==undefined){(__net[k]=__net[k]||[]).push(o.body);return new Response('{}')}const id=k;return new Response((__net[k]||[]).map((m,i)=>JSON.stringify({id:i,event:'message',message:String(m)})).join('\\n'))};0''')
         g.pick(0, 'Copy this park'); g.pg.wait_for_function('__game.G.ui.mid&&__game.G.ui.mid.panel.kind==="sent"'); g.sim(1); g.shot('sent'); code = ev('__game.G.ui.mid.panel.code'); ok('code given', bool(code) and len(code) == 8, code); press(0, 'B'); g.tick(3); ok('menu closes', ev('!__game.G.ui.mid')); net = ev('JSON.stringify(__net)')
         g.pg.close(); g.open(); ok('still unlocked', ev('!window.__locked')); press(0, 'A'); g.shot('carry'); g.pick(0, 'Continue'); ok('saved park comes back', ev(f'{K}.list.some(b=>b.type==="teacups")')); ok('money close', abs(ev(f'{K}.cash') - cash) < 60); ok('costume comes back', ev(f'JSON.stringify({P}[0].look)') == look)
-        ev(f'window.__net={net};window.__fakeNet=async(u,o)=>{{const k=u.replace(/\\/json.*/,"").replace(/\\?.*/,"");return new Response((__net[k]||[]).map((m,i)=>JSON.stringify({{id:i,event:"message",message:String(m)}})).join("\\n"))}};0'); press(0, 'Y'); [press(0, 'RB') for _ in range(5)]; ev(f'{P}[0].panel.tab=5'); g.pick(0, 'title screen'); g.sim(2); ok('back at the title', ev('__game.G.scene') == 'title'); ev('localStorage.removeItem("park-save");__game.G.savedO=null'); g.pick(0, 'Bring a park'); g.shot('code')
+        ev(f'window.__net={net};window.__fakeNet=async(u,o)=>{{const k=u.replace(/\\/json.*/,"").replace(/\\?.*/,"");return new Response((__net[k]||[]).map((m,i)=>JSON.stringify({{id:i,event:"message",message:String(m)}})).join("\\n"))}};0'); press(0, 'Y'); [press(0, 'RB') for _ in range(5)]; ev(f'{P}[0].panel.tab=6'); g.pick(0, 'title screen'); g.sim(2); ok('back at the title', ev('__game.G.scene') == 'title'); ev('localStorage.removeItem("park-save");__game.G.savedO=null'); g.pick(0, 'Bring a park'); g.shot('code')
         for c in code: g.pick(0, f'<b>{c}</b>')
         g.pg.wait_for_function('__game.G.scene==="play"||(__game.G.ui.mid.panel.kind==="code"&&__game.G.ui.mid.panel.msg)', timeout=20000); g.sim(1); ok('park arrives by code', ev(f'__game.G.scene==="play"&&{K}.list.some(b=>b.type==="teacups")'), ev('__game.G.ui.mid&&__game.G.ui.mid.panel.msg'))
     if PART == 'speed':
-        begin(); ev('__game.quick(0.3,3)'); press(0, 'Y'); ev(f'{P}[0].panel.tab=5'); g.pick(0, 'speed test'); ok('test starts', ev('!!__game.G.test')); g.tick(6, 60); g.shot('testing')
+        begin(); ev('__game.quick(0.3,3)'); press(0, 'Y'); ev(f'{P}[0].panel.tab=6'); g.pick(0, 'speed test'); ok('test starts', ev('!!__game.G.test')); g.tick(6, 60); g.shot('testing')
         for _ in range(60):
             if ev('__game.G.test.done'): break
             g.tick(6, 60)
