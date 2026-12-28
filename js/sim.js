@@ -37,20 +37,21 @@ export class Park {
   // ---------- Building ----------
   size(type, rot) { const t = ITEMS[type]; return rot & 1 ? [t.d, t.w] : [t.w, t.d]; }
   // Can this go here? Returns {ok, msg, cost, cells}.
-  check(type, cx, cz, rot = 0) {
+  check(type, cx, cz, rot = 0, mv = null) { // mv: the thing being moved, which is never in its own way
+    if (mv && mv.cx === cx && mv.cz === cz && mv.rot === rot) return { ok: true, msg: '', cost: 0, cells: [] };
     const it = ITEMS[type], [w, d] = this.size(type, rot), cells = []; let msg = '';
     for (let z = cz; z < cz + d; z++) for (let x = cx; x < cx + w; x++) {
       cells.push([x, z]); if (!inside(x, z)) { msg = msg || 'That is outside the park'; continue; }
       const g = this.grid[idx(x, z)], b = g > 0 ? this.things.get(g) : null;
       if (g === PATH) msg = msg || (type === 'path' ? 'There is already a path here' : 'There is a path in the way');
-      else if (b && !b.wild) msg = msg || `The ${b.name} is in the way`;
+      else if (b && !b.wild && b !== mv) msg = msg || `The ${b.name} is in the way`;
       else if (this.low[idx(x, z)] < it.h + 1.2) msg = msg || 'Coaster track is in the way';
       else if (this.hold[idx(x, z)] < it.h + 1.2) msg = msg || 'Leave room here for the coaster track';
     }
     if (!msg && type !== 'path' && z0gate(cx, cz, w, d)) msg = 'Keep the gate clear';
     if (!msg && type === 'coaster') { const b = { id: -9, rot, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2), F: [], B: [] }, s = this.station(b); if (!turnRoom(s.out) || !turnRoom(flip(s.in))) msg = 'Leave room for the track to turn at both ends'; else if (!this.ramp(b, 'F') || !this.ramp(b, 'B')) msg = 'Something blocks the way out for the track. Try another spot'; }
-    if (!msg && this.cash < it.cost) msg = `You need ${money(it.cost)}`;
-    return { ok: !msg, msg, cost: it.cost, cells };
+    if (!msg && !mv && this.cash < it.cost) msg = `You need ${money(it.cost)}`;
+    return { ok: !msg, msg, cost: mv ? 0 : it.cost, cells };
   }
   put(type, cx, cz, rot) {
     const it = ITEMS[type], [w, d] = this.size(type, rot), b = { id: this.nextId++, type, it, cx, cz, rot, w, d, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2), name: it.name, born: this.time };
@@ -66,11 +67,18 @@ export class Park {
     if (type === 'coaster') { const b = c.b; b.paint = this.R() * PAINT.length | 0; b.name = this.coasterName(); b.F = []; b.B = []; b.L = []; b.track = null; b.credit = b.used = 0; this.indexTracks(); }
     this.links(); return c;
   }
+  // Moves a pretty thing, for free. A wild tree becomes one of the park's own, but is never worth money.
+  shift(b, cx, cz, rot = b.rot) {
+    if (b.it.cat !== 'nature') return { ok: false, msg: 'Only pretty things can be moved' }; const c = this.check(b.type, cx, cz, rot, b); if (!c.ok) return c; const fill = v => { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) this.grid[idx(x, z)] = v; };
+    for (const [x, z] of c.cells) { const g = this.grid[idx(x, z)]; if (g > 0 && g !== b.id) this.take(this.things.get(g)); }
+    fill(0); const [w, d] = this.size(b.type, rot); Object.assign(b, { cx, cz, rot, w, d, x: wx(cx + (w - 1) / 2), z: wz(cz + (d - 1) / 2) }); fill(b.id); if (b.wild) { b.wild = false; b.free = true; }
+    for (const j of this.jobs) if (j.b === b) { j.x = b.x; j.z = b.z; } this.thingV++; this.links(); return c;
+  }
   coasterName() { const r = a => a[this.R() * a.length | 0]; let n; do n = `${r(COASTER_NAMES[0])} ${r(COASTER_NAMES[1])}`; while (this.list.some(b => b.name === n)); return n; }
   // Would it be next to a path?
   touches(type, cx, cz, rot) { const [w, d] = this.size(type, rot), p = (x, z) => inside(x, z) && this.grid[idx(x, z)] === PATH; for (let x = cx; x < cx + w; x++) if (p(x, cz - 1) || p(x, cz + d)) return true; for (let z = cz; z < cz + d; z++) if (p(cx - 1, z) || p(cx + w, z)) return true; return false; }
   take(b) { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) this.grid[idx(x, z)] = 0; this.things.delete(b.id); this.list.splice(this.list.indexOf(b), 1); this.fields.delete(b.id); this.thingV++; }
-  refund(b) { if (b.wild) return 0; const full = this.time - b.born < 25 || b.type === 'coaster' && !b.open && !b.F.concat(b.B).some(q => q.old), /* a coaster that never opened gives everything back */ v = b.spent || b.it.cost, u = b.up || 0; return Math.round(full ? v + u : (v + u * 0.6) * this.keeps(b)); }
+  refund(b) { if (b.wild || b.free) return 0; const full = this.time - b.born < 25 || b.type === 'coaster' && !b.open && !b.F.concat(b.B).some(q => q.old), /* a coaster that never opened gives everything back */ v = b.spent || b.it.cost, u = b.up || 0; return Math.round(full ? v + u : (v + u * 0.6) * this.keeps(b)); }
   keeps(b) { return 0.5 * (b.age ? Math.max(0.4, 1 - b.age / 40) : 1); } // how much of its price a used thing still has
   // Removes whatever is on a square. Returns the refund, or null if there was nothing to take.
   clear(cx, cz) {
@@ -403,14 +411,14 @@ export class Park {
     const pk = l => l.map(q => [Math.round(q.x * 100), Math.round(q.y * 100), Math.round(q.z * 100), Math.round(q.w * 1000), Math.round(q.p * 1000), (q.loop ? 1 : 0) + (q.old ? 2 : 0)]).flat(), r2 = v => Math.round(v * 1000) / 1000;
     const o = { ver: 2, grid: [GW, GH, CX, CZ], seed: this.seed, cash: r2(this.cash), loan: this.loan, day: this.day, clock: r2(this.clock), time: r2(this.time), entry: this.entry, rating: r2(this.rating), happy: r2(this.happy), goals: this.goals, flags: this.flags, weather: this.weather, wt: this.wt, red: this.red, closed: this.closed, staff: this.staff.map(s => s.job), guests: this.guests.length, max: this.maxGuests, today: this.today, past: this.past, paths: [], things: [], litter: this.litter.map(l => [r2(l.x), r2(l.z), l.i]) };
     for (let i = 0; i < N; i++) if (this.grid[i] === PATH) o.paths.push(i);
-    for (const b of this.list) { const t = [b.type, b.cx, b.cz, b.rot, b.wild ? 1 : 0]; if (b.q) { const e = { p: b.price, a: r2(b.age), w: r2(b.wear), s: Math.round(b.spent), n: b.name, b: b.broken ? 1 : 0, t: b.today, y: b.yest, v: b.served }; if (b.lv) { e.u = b.lv; e.up = b.up; } if (b.type === 'coaster') Object.assign(e, { c: b.paint, o: b.open ? 1 : 0, cr: r2(b.credit), us: r2(b.used), F: pk(b.F), B: pk(b.B), L: pk(b.L) }); t.push(e); } o.things.push(t); }
+    for (const b of this.list) { const t = [b.type, b.cx, b.cz, b.rot, b.wild ? 1 : b.free ? 2 : 0]; if (b.q) { const e = { p: b.price, a: r2(b.age), w: r2(b.wear), s: Math.round(b.spent), n: b.name, b: b.broken ? 1 : 0, t: b.today, y: b.yest, v: b.served }; if (b.lv) { e.u = b.lv; e.up = b.up; } if (b.type === 'coaster') Object.assign(e, { c: b.paint, o: b.open ? 1 : 0, cr: r2(b.credit), us: r2(b.used), F: pk(b.F), B: pk(b.B), L: pk(b.L) }); t.push(e); } o.things.push(t); }
     if (!small) o.snaps = this.snaps; return o;
   }
   static load(o) {
     if (!o || o.ver !== 1 && o.ver !== 2) throw new Error('unknown save'); const [ow, , ocx, ocz] = o.ver === 1 ? OLD : o.grid, sx = CX - ocx, sz = CZ - ocz, at = i => idx(i % ow + sx, (i / ow | 0) + sz); if (sx || sz) o = { ...o, paths: o.paths.map(at), things: o.things.map(([t, x, z, ...r]) => [t, x + sx, z + sz, ...r]), litter: o.litter.map(([x, z, i]) => [x, z, at(i)]) }; const p = new Park((o.seed + o.day * 7919) >>> 0, true), un = a => { const r = []; for (let i = 0; i < a.length; i += 6) r.push({ x: a[i] / 100, y: a[i + 1] / 100, z: a[i + 2] / 100, w: a[i + 3] / 1000, p: a[i + 4] / 1000, k: 0, ...(a[i + 5] & 1 ? { loop: true } : {}), ...(a[i + 5] & 2 ? { old: true } : {}) }); return r; };
     Object.assign(p, { seed: o.seed, cash: o.cash, loan: o.loan, day: o.day, clock: o.clock, time: o.time, entry: o.entry, rating: o.rating, happy: o.happy, goals: o.goals, flags: o.flags, weather: o.weather, wt: o.wt, red: o.red, closed: !!o.closed, maxGuests: o.max, today: { ...books(), ...o.today }, past: o.past.map(b => ({ ...books(), ...b })), snaps: o.snaps || [] });
     for (const i of o.paths) p.grid[i] = PATH;
-    for (const [type, cx, cz, rot, wild, e] of o.things) { if (!ITEMS[type]) continue; const b = p.put(type, cx, cz, rot); b.born = -99; if (wild) b.wild = true; if (e) { Object.assign(b, { price: e.p, age: e.a, wear: e.w, spent: e.s, name: e.n, broken: !!e.b, today: e.t, yest: e.y, served: e.v, lv: clamp(e.u | 0, 0, TOP), up: e.up || 0 }); if (type === 'coaster') { b.paint = e.c; b.F = un(e.F); b.B = un(e.B); b.L = un(e.L); b.open = false; b.credit = e.cr || 0; b.used = e.us || 0; if (e.o) { p.openCoaster(b); b.price = e.p; } } } }
+    for (const [type, cx, cz, rot, wild, e] of o.things) { if (!ITEMS[type]) continue; const b = p.put(type, cx, cz, rot); b.born = -99; if (wild === 2) b.free = true; else if (wild) b.wild = true; if (e) { Object.assign(b, { price: e.p, age: e.a, wear: e.w, spent: e.s, name: e.n, broken: !!e.b, today: e.t, yest: e.y, served: e.v, lv: clamp(e.u | 0, 0, TOP), up: e.up || 0 }); if (type === 'coaster') { b.paint = e.c; b.F = un(e.F); b.B = un(e.B); b.L = un(e.L); b.open = false; b.credit = e.cr || 0; b.used = e.us || 0; if (e.o) { p.openCoaster(b); b.price = e.p; } } } }
     if (o.ver === 1) p.woods(rng(o.seed * 31 + 7), (x, z) => x >= OX && x < OX + OLD[0] && z >= OZ); // trees for the land that was added
     p.indexTracks(); p.links(); for (const j of o.staff) p.hire(j); const f = p.field(null), cells = o.paths.filter(i => f[i] >= 0);
     for (const [x, z, i] of o.litter) { p.litter.push({ x, z, i, r: x }); p.mess[i]++; }

@@ -1,5 +1,5 @@
 """Plays the real page in a headless browser with two pretend controllers.
-Usage: python tools/check.py OUTDIR basics|coaster|move|upgrade|jobs|money|save|speed|people [url]   (parts are independent: run them side by side)"""
+Usage: python tools/check.py OUTDIR basics|coaster|move|pretty|upgrade|jobs|money|save|speed|people [url]   (parts are independent: run them side by side)"""
 from pad import *
 PART = sys.argv[2]
 with sync_playwright() as p:
@@ -42,6 +42,20 @@ with sync_playwright() as p:
         for t in range(6): g.shot(f'book{t}'); press(0, 'RB'); press(1, 'RB'); t == 2 and press(1, 'RB')
         ok('book pages turn', ev(f'{P}[0].panel.tab') == 0); press(0, 'B'); press(1, 'B'); ok('B closes', ev(f'{P}.every(q=>!q.panel)'))
         ev('__pads[0].connected=false'); g.sim(3); ev('__pads.push({...__pads[0],index:2,connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))})'); g.sim(1); press(2, 'A'); ok('a reconnected pad takes over', ev(f'{P}[0].dev') == 'p2')
+    if PART == 'pretty':
+        begin(); ev(f'(()=>{{const p={K},gx=__game.G.players[0].x;window.__T=[["blossom",3],["fountain",6],["bench",10],["flowers",13]].map(([t,i])=>{{for(let z=20;z<40;z++){{const r=p.build(t,24+i,z,0);if(r.ok)return r.b}}}})}})()')
+        ok('things to move', ev('__T.every(b=>b)')); H = lambda n=0: ev(f'{P}[{n}].help()'); at = lambda i: ev(f'[__T[{i}].cx,__T[{i}].cz,__T[{i}].rot].join()'); count = lambda: ev(f'{K}.list.length'); shown = lambda i: ev(f'(()=>{{const b=__T[{i}];return __game.view.props[b.type].userData.l.includes(b)}})()')
+        for i, t in enumerate(['blossom', 'fountain', 'bench', 'flowers']):
+            x, z = ev(f'[__T[{i}].x,__T[{i}].z]'); put(0, x, z + 3); place(0, 3, 'Move') if i == 0 else None; g.tick(2); ok(f'{t}: offers to pick it up', 'Pick it up' in H(), H()); i or g.shot('pick'); was, n, c = at(i), count(), ev(f'{K}.cash'); press(0, 'A'); g.tick(2); ok(f'{t}: in hand', ev(f'{P}[0].held===__T[{i}]')); ok(f'{t}: gone from its old place', not shown(i))
+            press(0, 'B'); g.tick(2); ok(f'{t}: B puts it back', at(i) == was and shown(i) and ev(f'{P}[0].mode') == 'place'); press(0, 'A'); press(0, 'RB'); g.stick(0, 1, 0.2); g.sim(34); g.stick(0); g.sim(12); g.tick(2); g.shot(f'carry-{t}')
+            for _ in range(20):
+                if ev(f'{P}[0].chk.ok'): break
+                g.stick(0, 1, 0); g.sim(6); g.stick(0); g.sim(8)
+            press(0, 'A'); g.tick(20); ok(f'{t}: put down somewhere else, turned', at(i) != was and at(i)[-1] == '3' and shown(i) and not ev(f'!!{P}[0].held'), (was, at(i), ev(f'{P}[0].err'))); ok(f'{t}: nothing lost', count() >= n - 2 and ev(f'{K}.things.has(__T[{i}].id)')); g.shot(f'down-{t}')
+        x, z = ev('[__T[3].x,__T[3].z]'); put(0, x, z); press(0, 'A'); s = ev(f'(()=>{{const s={K}.save();return s.things.filter(t=>t[0]==="flowers").length}})()'); ok('saving with something in hand keeps it', s == 1)
+        put(1, x, z); place(1, 3, 'Move'); ok('partner cannot take the same one', ev(f'!{P}[1].held') and ev(f'{P}[1].chk.b!=={P}[0].held')); press(1, 'B')
+        place(1, 1, 'Remove'); put(1, x, z); g.sim(1); press(1, 'A'); g.sim(3); ok('partner removes it: hands are empty, no crash', ev(f'!{P}[0].held'), ev(f'{P}[0].err')); press(1, 'B')
+        x, z = ev('[__T[2].x,__T[2].z]'); put(0, x, z + 3); press(0, 'A'); press(0, 'X'); g.tick(3); ok('opening the menu puts it back', ev(f'!{P}[0].held') and shown(2)); g.shot('menu'); press(0, 'B')
     if PART == 'upgrade':
         begin(); put(0, -2, 40); put(1, 6, 30); place(0, 0, 'Carousel'); g.sim(2); press(0, 'A'); put(0, 0, 50, 1.57); place(0, 2, 'Burger'); g.sim(2); press(0, 'A'); g.sim(2)
         def open_thing(t):
@@ -117,7 +131,7 @@ with sync_playwright() as p:
         # finish it from the rules, then join it up with the real button
         r = ev(f'''(()=>{{const p={K},b=p.list.find(b=>b.type==="coaster");while(p.undraw(b,"F"));while(p.undraw(b,"B"));b.spent=b.spent||0;p.cash=60000;const out=[];const go=(n,x,y)=>{{for(let i=0;i<n;i++){{const w=p.draw(b,"F",x,y);if(w){{out.push(w);break}}}}}};window.__go=go;
         const s=b.rot; go(8,0,0);go(40,0,1);go(6,0,-1);out.push(p.head(b,"F").y);return out}})()'''); print(r)
-        put(0, *ev(f'(()=>{{const b={K}.list.find(b=>b.type==="coaster");return [b.x,b.z+6]}})()')); g.sim(2); press(0, 'A'); g.tick(3); g.shot('unfinished'); g.pick(0, 'Keep drawing'); ok('A carries on building', ev(f'{P}[0].mode') == 'draw'); g.sim(5); t = ev(f'(()=>{{const t=performance.now();const w={K}.finish({P}[0].b);{P}[0].b.ask=null;return [performance.now()-t,w]}})()'); print('finish took', t)
+        put(0, *ev(f'(()=>{{const b={K}.list.find(b=>b.type==="coaster");return [b.x,b.z+6]}})()')); ev(f'{K}.jobs.length=0;{K}.jobT=1e9'); g.sim(2); press(0, 'A'); g.tick(3); g.shot('unfinished'); g.pick(0, 'Keep drawing'); ok('A carries on building', ev(f'{P}[0].mode') == 'draw'); g.sim(5); t = ev(f'(()=>{{const t=performance.now();const w={K}.finish({P}[0].b);{P}[0].b.ask=null;return [performance.now()-t,w]}})()'); print('finish took', t)
         for turn in (1, -1):
             if ev(f'{P}[0].b.open'): break
             for n in (20, 35, 50, 65, 80):

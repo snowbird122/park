@@ -76,4 +76,13 @@ const rich = s => { const p = new Park(s); p.cash = 1e6; return p; };
   const z = new Park(3); z.cash = -90000; for (let i = 0; i < 3000 && !z.closed; i++) z.update(0.1); ok('bank closes the park and it stays closed', z.closed && Park.load(JSON.parse(JSON.stringify(z.save()))).closed);
   const m = new Park(3); m.day = 4; const m0 = m.missing(); m.cash = 1e5; for (const [t, x] of [['burgers', 1], ['drinks', 2], ['toilets', 3]]) m.build(t, GATE[0] + x, GATE[1] - 9, 0); ok('missing food, drinks and restrooms count', m0 === 3 && m.missing() === 0, `${m0} then ${m.missing()}`);
 }
+{ // moving pretty things about
+  const p = rich(9), wild = p.list.find(b => b.wild), R = rng(3), has = () => p.list.every(b => { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) if (p.grid[z * GW + x] !== b.id) return false; return true; }) && p.grid.filter(v => v > 0).length === p.list.reduce((n, b) => n + b.w * b.d, 0);
+  const x = GATE[0] + 3, z = GATE[1] - 12, f = p.build('fountain', x, z, 0).b, g = p.build('bench', x + 4, z, 0).b, s = p.build('burgers', x + 8, z, 0).b, c = p.cash; ok('things built to move', f && g && s);
+  ok('moves for free', p.shift(g, x + 4, z + 3, 1).ok && g.cx === x + 4 && g.cz === z + 3 && g.rot === 1 && p.cash === c && has()); ok('turns in place', p.shift(f, x, z, 1).ok && has()); ok('may overlap its own old place', p.shift(f, x + 1, z, 1).ok && has());
+  ok('not on top of others', !p.shift(g, f.cx, f.cz, 0).ok && !p.shift(g, s.cx, s.cz, 0).ok && !p.shift(g, GATE[0], GATE[1] - 1, 0).ok && !p.shift(g, -1, 5, 0).ok && has() && g.cz === z + 3); ok('rides and stalls stay put', !p.shift(s, x, z + 6, 0).ok);
+  p.cash = 0; ok('works with no money', p.shift(g, x + 5, z + 4, 0).ok); const pr = i => p.pretty[i]; ok('the prettiness moves along', (() => { const i = (z + 1) * GW + x + 1, a = pr(i); p.shift(f, x + 3, z - 6, 0); return pr(i) < a; })());
+  ok('a wild tree can be moved, but is worth nothing', p.shift(wild, x, z + 1, 0).ok && !wild.wild && p.refund(wild) === 0 && has()); const q = Park.load(JSON.parse(JSON.stringify(p.save()))), w2 = q.list.find(b => b.cx === x && b.cz === z + 1); ok('and that is saved', w2 && !w2.wild && q.refund(w2) === 0 && q.list.length === p.list.length);
+  let n = 0; const N0 = p.list.filter(b => !b.wild).length; for (let i = 0; i < 4000; i++) { const l = p.list.filter(b => b.it.cat === 'nature'), b = l[R() * l.length | 0]; if (p.shift(b, R() * GW | 0, R() * GH | 0, R() * 4 | 0).ok) n++; } ok('thousands of random moves keep the map right', n > 1000 && has() && p.list.filter(b => !b.wild).length >= N0, n);
+}
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); process.exit(bad ? 1 : 0);

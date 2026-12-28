@@ -15,7 +15,7 @@ export const key = (b, t) => `<span><b class="${b.toLowerCase()}">${b === 'S' ? 
 export class Player {
   constructor(G, n) { this.G = G; this.n = n; this.dev = null; this.d = idle(); this.look = { ...DEFAULT_LOOK[n] }; this.cam = null; this.fresh(); }
   fresh() { // back to standing at the gate
-    Object.assign(this, { x: this.n ? 2.5 : -2.5, z: wz(GATE[1]) - 15, y: 0, vx: 0, vz: 0, vy: 0, yaw: Math.PI, work: false, mode: 'walk', panel: null, tool: null, b: null, end: 'F', ride: null, on: false, near: null, err: '', errT: 0, stuck: 0, hands: 0, camMode: 0, away: 0, acc: 0, carry: null, job: null, frame: null, yay: '', yayT: 0, hopT: 0, snap: true });
+    Object.assign(this, { x: this.n ? 2.5 : -2.5, z: wz(GATE[1]) - 15, y: 0, vx: 0, vz: 0, vy: 0, yaw: Math.PI, work: false, mode: 'walk', panel: null, tool: null, held: null, b: null, end: 'F', ride: null, on: false, near: null, err: '', errT: 0, stuck: 0, hands: 0, camMode: 0, away: 0, acc: 0, carry: null, job: null, frame: null, yay: '', yayT: 0, hopT: 0, snap: true });
   }
   get joined() { return this.dev !== null; }
   get mate() { const o = this.G.players[1 - this.n]; return o.joined ? o : null; }
@@ -23,11 +23,11 @@ export class Player {
   fail(msg, quiet) { if (this.errT < 1.2 || this.err !== msg) { this.err = msg; if (!quiet) { this.G.sound.play('no'); this.buzz(90, 0.3); } } this.errT = 2.6 + Math.max(0, msg.length - 40) * 0.05; }
 
   update(dt) {
-    const d = this.d; if (this.away > 1 && this.mode === 'draw') this.stopDraw(); this.plan = null; if (this.errT > 0) this.errT -= dt; if (this.yayT > 0) this.yayT -= dt; this.work = false; if (this.mode !== 'walk') this.carry = this.job = null; if (this.b && !this.G.p.things.has(this.b.id)) { this.b = null; if (this.mode === 'draw') this.mode = 'walk'; }
+    const d = this.d; if (this.away > 1 && this.mode === 'draw') this.stopDraw(); this.plan = null; if (this.errT > 0) this.errT -= dt; if (this.yayT > 0) this.yayT -= dt; this.work = false; if (this.mode !== 'walk') this.carry = this.job = null; if (this.mode !== 'place' || this.tool !== 'move') this.held = null; if (this.b && !this.G.p.things.has(this.b.id)) { this.b = null; if (this.mode === 'draw') this.mode = 'walk'; }
     if (this.panel && this.panel.kind === 'pick') this.choosing();
     if (this.panel) { this.move(0, 0, dt); this.G.ui.input(this, d); }
     else this[this.mode === 'ride' ? 'aboard' : this.mode](dt, d);
-    const v = this.G.view, n = this.n; if (this.mode !== 'place' && this.mode !== 'draw') v.ghost(n, null);
+    const v = this.G.view, n = this.n; v.lift[n] = this.held; if (this.mode !== 'place' && this.mode !== 'draw') v.ghost(n, null);
     const P = this.panel, q = P ? P.kind === 'pick' && P.plans && P.plans[P.show || P.hi] || null : this.mode === 'place' ? this.plan : null; this.frame = v.outline(n, q, q && this.G.p.cash + (P ? P.b.credit : -ITEMS.coaster.cost) >= q.cost);
     const ringed = P ? P.b : this.mode === 'walk' ? this.carry ? this.carry.b : this.near : null; v.ring(n, ringed && this.G.p.things.has(ringed.id) ? ringed : null);
   }
@@ -42,7 +42,7 @@ export class Player {
   bump(dt) {
     const p = this.G.p, cx = cellX(this.x), cz = cellZ(this.z), seen = new Set(); let inside = false;
     for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
-      const g = at(p, i, j); if (g <= 0 || seen.has(g)) continue; seen.add(g); const b = p.things.get(g); if (!b || b.type === 'flowers') continue;
+      const g = at(p, i, j); if (g <= 0 || seen.has(g)) continue; seen.add(g); const b = p.things.get(g); if (!b || b.type === 'flowers' || this.G.players.some(q => q.held === b)) continue;
       if (b.q || b.type === 'fountain') { const hx = b.w * 2 + 0.2, hz = b.d * 2 + 0.2, dx = this.x - b.x, dz = this.z - b.z, ox = hx - Math.abs(dx), oz = hz - Math.abs(dz); if (ox <= 0 || oz <= 0) continue; const o = Math.min(ox, oz), m = o < 0.7 ? o : Math.min(o, 14 * dt); if (o > 0.7) inside = true; if (ox < oz) this.x += (dx < 0 ? -m : m); else this.z += (dz < 0 ? -m : m); }
       else { const r = b.wild ? 0.9 : b.it.near || b.type === 'lamp' ? 0.7 : 1.2, dx = this.x - b.x, dz = this.z - b.z, q = Math.hypot(dx, dz) || 0.01; if (!b.wild && q < r) { this.x += dx / q * (r - q); this.z += dz / q * (r - q); } }
     }
@@ -89,9 +89,9 @@ export class Player {
   }
 
   // ---------- Placing ----------
-  startPlace(type, want = '') { this.want = want; this.panel = null; this.mode = 'place'; this.tool = type; this.chk = null; this.turned = false; this.rot = this.rot || 0; this.spotK = ''; this.look4 = null; this.last = ''; this.err = ''; this.errT = 0; }
-  spot() { // which squares the thing would cover
-    const p = this.G.p, t = this.tool, cx = clamp(cellX(this.x), 0, GW - 1), cz = clamp(cellZ(this.z), 0, GH - 1), it = ITEMS[t]; if (t === 'path' || t === 'clear') return [cx, cz, 1, 1, 0];
+  startPlace(type, want = '') { this.want = want; this.held = null; this.panel = null; this.mode = 'place'; this.tool = type; this.chk = null; this.turned = false; this.rot = this.rot || 0; this.spotK = ''; this.look4 = null; this.last = ''; this.err = ''; this.errT = 0; }
+  spot(t = this.tool) { // which squares the thing would cover
+    const p = this.G.p, cx = clamp(cellX(this.x), 0, GW - 1), cz = clamp(cellZ(this.z), 0, GH - 1), it = ITEMS[t]; if (t === 'path' || t === 'clear') return [cx, cz, 1, 1, 0];
     if (it.cat === 'nature') { const [w, d] = p.size(t, this.rot); return [clamp(cx - (w - 1 >> 1), 0, GW - w), clamp(cz - d, 0, GH - d), w, d, this.rot]; }
     // Rides and stalls hop to the nearest free place in front of the builder, turned to face a path.
     const face = Math.round(this.yaw / (Math.PI / 4)), k = [t, cx, cz, face, this.turned ? this.rot : '-', p.pathV, p.thingV].join(); if (this.spotK === k) return this.spotV; this.spotK = k;
@@ -130,8 +130,24 @@ export class Player {
     }
     if (S.at && !this.turned) this.rot = S.at[4]; return S;
   }
+  // The Move tool: pick a pretty thing up, walk, put it down. Until then it still stands in its old place in the rules, so nothing can get lost.
+  loose() { // the nearest pretty thing in reach
+    const p = this.G.p, o = this.mate; let best = null, bd = 4.5; for (const b of p.list) { if (b.it.cat !== 'nature' || o && o.held === b) continue; const q = Math.hypot(Math.max(0, Math.abs(this.x - b.x) - b.w * 2 + 2), Math.max(0, Math.abs(this.z - b.z) - b.d * 2 + 2)); if (q < bd) { bd = q; best = b; } } return best;
+  }
+  mover(dt, d) {
+    const G = this.G, p = G.p; this.move(d.x, d.y, dt, d.LT || d.RT); if (d.hit.X) { this.mode = 'walk'; return G.ui.open(this, 'build'); }
+    if (this.held && p.things.get(this.held.id) !== this.held) { this.held = null; this.fail('That is not there any more'); }
+    if (d.hit.B) { G.sound.play('back'); if (this.held) this.held = null; else this.mode = 'walk'; return; }
+    let b = this.held; if (!b) {
+      b = this.loose(); this.chk = { ok: !!b, b, msg: 'Walk up to a tree, flowers or a bench' }; if (b) G.view.ghost(this.n, 'clear', b.x, b.z, b.w, b.d, b.rot, true); else { const [cx, cz] = this.spot('clear'); G.view.ghost(this.n, 'clear', wx(cx), wz(cz), 1, 1, 0, false); }
+      if (d.hit.A) { if (!b) return this.fail(this.chk.msg); this.held = b; this.rot = b.rot; G.sound.play('hop'); G.view.dust(b.x, b.z, b.w, b.d); this.buzz(60, 0.3); } return;
+    }
+    if (d.hit.RB || d.hit.LB) { this.rot = (this.rot + (d.hit.RB ? 3 : 1)) % 4; G.sound.play('move'); }
+    const [cx, cz, w, h, rot] = this.spot(b.type), X = wx(cx + (w - 1) / 2), Z = wz(cz + (h - 1) / 2), c = this.chk = p.check(b.type, cx, cz, rot, b); G.view.ghost(this.n, b.type, X, Z, w, h, rot, c.ok, b.type === 'bench');
+    if (!d.hit.A) return; if (!c.ok) return this.fail(c.msg); p.shift(b, cx, cz, rot); this.held = null; G.view.dust(X, Z, w, h); G.sound.play('plant'); this.buzz(60, 0.3);
+  }
   place(dt, d) {
-    const G = this.G, p = G.p, t = this.tool; this.move(d.x, d.y, dt, d.LT || d.RT); if (d.hit.B) { this.mode = 'walk'; G.sound.play('back'); return; } if (d.hit.X) { this.mode = 'walk'; return G.ui.open(this, 'build'); }
+    if (this.tool === 'move') return this.mover(dt, d); const G = this.G, p = G.p, t = this.tool; this.move(d.x, d.y, dt, d.LT || d.RT); if (d.hit.B) { this.mode = 'walk'; G.sound.play('back'); return; } if (d.hit.X) { this.mode = 'walk'; return G.ui.open(this, 'build'); }
     if (t !== 'path' && t !== 'clear' && (d.hit.RB || d.hit.LB)) { this.rot = (this.rot + (d.hit.RB ? 3 : 1)) % 4; this.turned = true; G.sound.play('move'); }
     const size = t === 'coaster' && this.want !== 'draw' ? SHAPES[this.want] ? this.want : 'little' : '', S = size && this.seek(size); // an unnamed station goes where at least the little one fits
     const [cx, cz, w, h, rot] = S ? S.at || S.near || S.list[0] : this.spot(), X = wx(cx + (w - 1) / 2), Z = wz(cz + (h - 1) / 2), id = cx + ',' + cz, it = ITEMS[t]; let c;
@@ -234,6 +250,7 @@ export class Player {
   help() {
     const p = this.G.p, d = this.d, L = []; if (this.away > 1) return `<i class="err">Player ${this.n + 1}'s controller is off</i><span>Turn it on to keep playing</span>`; if (this.panel) return ''; const say = this.errT > 0 ? `<i class="err">${this.err}</i>` : '';
     if (this.mode === 'walk') { const b = this.near, v = this.invite(), c = this.carry, j = b && b.broken ? null : this.job; if (this.yayT > 0) L.push(`<i class="ok">${this.yay}</i>`); if (c) { const h = c.kind === 'crate' ? c.b : c.home; L.push(`<i class="tip">${this.way(h.x, h.z)} ${c.kind === 'crate' ? `Take the box to the ${c.b.name}` : `Walk ${c.name} back to the family by the ${c.b.name}`}</i>`, key('A', c.kind === 'crate' ? 'Put it down' : 'Let go'), key('B', 'Run')); return say + L.join(''); } if (v) L.push(key('RB', v.kind === 'ride' ? `Ride the ${v.b.name} too` : 'Help build the track')); if (j) L.push(this.jobLine()); else if (!(v && v.kind === 'draw' && v.b === b)) L.push(b ? b.broken ? key('A', `Hold to fix the ${b.name}`) : b.type === 'coaster' && !b.open ? key('A', b.F.length + b.B.length ? `Keep building ${b.name}` : 'Choose a coaster') : key('A', b.name) : key('A', 'Hop')); L.push(key('X', 'Build'), key('Y', 'Park book')); if (!v) L.push(key('B', 'Run')); if (b && b.broken && b.fix > 0) L.unshift(`<i class="bar"><u style="width:${b.fix * 100}%"></u></i>`); else if (j && j.fix > 0) L.unshift(`<i class="bar"><u style="width:${j.fix * 100}%"></u></i>`); }
+    else if (this.mode === 'place' && this.tool === 'move') { const c = this.chk || {}, h = this.held; if (h) return say + `<i class="${c.ok ? 'ok' : 'err'}">${c.ok ? `Moving the ${h.name.toLowerCase()}, free` : c.msg || ''}</i>` + key('A', 'Put it down') + key('RB', 'Turn') + key('B', 'Put it back'); return `<i class="${c.ok ? 'ok' : 'dim'}">${c.ok && c.b ? c.b.name : c.msg || ''}</i>` + (c.ok ? key('A', 'Pick it up') : '') + key('X', 'Menu') + key('B', 'Done'); }
     else if (this.mode === 'place') { const c = this.chk || {}, t = this.tool, it = ITEMS[t]; L.push(t === 'clear' ? `<i class="${c.ok ? 'ok' : 'dim'}">${c.ok ? (c.path ? 'Path' : c.b.name) + (c.cost < 0 ? `: get ${money(-c.cost)} back` : '') : c.msg || ''}</i>` : `<i class="${c.ok ? 'ok' : c.quiet ? 'dim' : 'err'}">${c.ok ? `${SHAPES[this.want] && t === 'coaster' ? SHAPES[this.want].name + ' ' + money(c.total) : it.name + ' ' + money(c.cost)}${this.tip ? '. ' + this.tip : ''}` : c.msg || ''}</i>`); L.push(key('A', t === 'clear' ? 'Hold to remove' : it.cat === 'path' ? 'Hold to lay path' : it.cat === 'nature' ? 'Place (or hold)' : 'Build it')); if (t !== 'path' && t !== 'clear') L.push(key('RB', 'Turn')); L.push(key('X', 'Menu'), key('B', 'Done')); return L.join(''); }
     else if (this.mode === 'draw') { const i = this.info || {}; L.push(`<i class="ok">${Math.round((i.high || 0) * 3.28)} ft up${this.end === 'F' ? `, ${Math.round((i.v || 0) * 2.24)} mph` : ''}. Spent ${money(i.cost || 0)}. About ${money(Math.round((i.home || 0) / 100) * 100)} to finish</i>`); if (!say) { const [c, t] = this.coach(); L.push(`<i class="${c}">${t}</i>`); } L.push(key('A', 'Hold to build'), key('S', '▲ climb ▼ come down'), key('B', 'Take back, money back')); if (this.end === 'F') L.push(key('X', 'Loop')); L.push(key('Y', 'Finish it')); if (!(this.mate && this.mate.mode === 'draw' && this.mate.b === this.b)) L.push(key('LB', 'Other end')); L.push(key('RB', 'Finish later')); }
     else if (this.mode === 'wait') L.push(`Waiting to get on the ${this.ride.name}…`, key('B', 'Never mind'));
