@@ -1,6 +1,6 @@
 // What each player is doing: walking, placing things, drawing coaster track, waiting for a ride, riding.
 import * as THREE from '../lib/three.module.js';
-import { ITEMS, SHAPES, XMAX, ZMIN, ZMAX, GW, GH, GATE, wx, wz, cellX, cellZ } from './data.js';
+import { ITEMS, SHAPES, SHOW, XMAX, ZMIN, ZMAX, GW, GH, GATE, wx, wz, cellX, cellZ } from './data.js';
 import { at, money } from './sim.js';
 import { pairOf } from './view.js';
 import { newFrame } from './rails.js';
@@ -52,13 +52,26 @@ export class Player {
     this.stuck = inside ? this.stuck + dt : 0; if (this.stuck > 1.5) { const i = p.nearPath(this.x, this.z); this.x = wx(i % GW); this.z = wz(i / GW | 0); this.stuck = 0; }
   }
   findNear() {
-    let best = null, bd = 2.7; for (const b of this.G.p.list) { if (!b.q) continue; const d = Math.hypot(Math.max(0, Math.abs(this.x - b.x) - b.w * 2), Math.max(0, Math.abs(this.z - b.z) - b.d * 2)) - (b.broken ? 0.6 : 0); if (d < bd) { bd = d; best = b; } } this.near = best;
+    let best = null, bd = 2.7; for (const b of this.G.p.list) { if (!b.q && b.type !== 'rockets') continue; const d = Math.hypot(Math.max(0, Math.abs(this.x - b.x) - b.w * 2), Math.max(0, Math.abs(this.z - b.z) - b.d * 2)) - (b.broken ? 0.6 : 0); if (d < bd) { bd = d; best = b; } } this.near = best;
   }
   // Something my partner is doing that I can join with RB.
   invite() {
-    const o = this.mate; if (!o) return null; if (o.mode === 'draw' && o.b && !(this.mode === 'draw' && this.b === o.b)) return { b: o.b, kind: 'draw' }; if ((o.mode === 'ride' || o.mode === 'wait') && o.ride && this.ride !== o.ride) return { b: o.ride, kind: 'ride' }; return null;
+    const o = this.mate; if (!o) return null; if (o.mode === 'draw' && o.b && !(this.mode === 'draw' && this.b === o.b)) return { b: o.b, kind: 'draw' }; if (o.mode === 'boom' && this.mode !== 'boom' && this.G.p.show && o.b) return { b: o.b, kind: 'boom' }; if ((o.mode === 'ride' || o.mode === 'wait') && o.ride && this.ride !== o.ride) return { b: o.ride, kind: 'ride' }; return null;
   }
-  accept(v) { this.G.sound.play('ok'); if (v.kind === 'ride') this.go(v.b); else this.startDraw(v.b); }
+  accept(v) { this.G.sound.play('ok'); if (v.kind === 'ride') this.go(v.b); else if (v.kind === 'boom') this.launch(v.b); else this.startDraw(v.b); }
+  joinText(v) { return v.kind === 'ride' ? `Ride the ${v.b.name} too` : v.kind === 'boom' ? 'Do the fireworks together!' : 'Help build the track'; }
+  // ---------- Fireworks ----------
+  launch(b) { // start a show, or join the one that is on
+    const G = this.G, p = G.p, o = this.mate; if (!p.show) { const no = p.noShow(b); if (no) return this.fail(no); if (G.paused) G.pause(false); p.startShow(b); G.sound.play('goal'); if (o && o.mode !== 'boom') G.toast(`Player ${this.n + 1} is starting the fireworks. Press RB to do them together!`, 'info'); }
+    this.off(); this.panel = null; this.carry = this.job = null; this.mode = 'boom'; this.b = b; this.wait1 = 0.35; this.shot = -9; this.aimX = this.n ? 0.3 : -0.3; const s = p.show; this.spot = [this.x, this.z]; this.x = s.x + (this.n ? 2.4 : -2.4); this.z = s.z + 5.4; this.y = 0; this.vx = this.vz = 0; this.yaw = Math.PI; this.snap = true;
+  }
+  endBoom() { this.mode = 'walk'; this.b = null; [this.x, this.z] = this.spot; this.snap = true; } // back to where they stood
+  boom(dt, d) {
+    const G = this.G, s = G.p.show, o = this.mate; this.vx = this.vz = 0; if (!s) return this.endBoom(); if (d.hit.B) { G.sound.play('back'); return this.endBoom(); }
+    this.aimX += (clamp(d.x, -1, 1) - this.aimX) * Math.min(1, dt * 7); this.aimY = d.y; this.wait1 -= dt; s.hands = Math.max(s.hands, 1); const k = d.hit.A ? 'round' : d.hit.X ? 'rain' : d.hit.Y ? 'ring' : ''; if (!k || this.wait1 > 0 || s.t > SHOW.len - 1) return;
+    this.wait1 = 0.32; this.shot = s.t; s.n++; const both = o && o.mode === 'boom' && s.t - o.shot < 0.5 && !o.paired; this.paired = false; if (o) { if (both) { this.paired = o.paired = true; } else o.paired = false; }
+    if (both) { s.hearts++; G.view.night.fire(s.x, s.z, 'heart', (this.aimX + o.aimX) / 2, 0.4); for (const q of [this, o]) { q.yay = 'Together!'; q.yayT = 1.4; q.buzz(300, 0.7); } } else { G.view.night.fire(s.x, s.z, k, this.aimX, -this.aimY); this.buzz(120, 0.45); }
+  }
   walk(dt, d) {
     const G = this.G, p = G.p; this.move(d.x, d.y, dt, d.B || d.LT || d.RT); this.findNear(); const b = this.near;
     for (const l of p.litter) if (Math.abs(l.x - this.x) < 1.5 && Math.abs(l.z - this.z) < 1.5 && this.y < 1) { p.sweep(l, true); G.sound.play('sweep'); G.view.puff(l.x, 0.4, l.z, 0xffffff, 5, 0.25, 1.6, 0.5); this.swept = (this.swept || 0) + 1; break; }
@@ -66,7 +79,7 @@ export class Player {
     this.catchHat(); if (this.carry) return this.haul(dt, d); this.job = this.findJob();
     if (b && b.broken && d.A) { this.work = true; this.fixT = (this.fixT || 0) - dt; if (this.fixT <= 0) { this.fixT = 0.28; G.sound.play('fix'); this.buzz(60, 0.35); G.view.puff(b.x + (this.x - b.x) * 0.8, 1.6, b.z + (this.z - b.z) * 0.8, 0xffd23f, 3, 0.2, 2, 0.4); } if (p.repair(b, dt / 3, true)) { G.sound.play('good'); G.view.confetti(b.x, 3, b.z, 30); } return; }
     if (this.job && this.doJob(this.job, dt, d)) return;
-    if (d.hit.A) { if (b && b.type === 'coaster' && !b.open) return this.begin(b); if (b && !b.broken) return G.ui.open(this, 'thing', b); this.hop(); }
+    if (d.hit.A) { if (b && b.type === 'rockets') return this.launch(b); if (b && b.type === 'coaster' && !b.open) return this.begin(b); if (b && !b.broken) return G.ui.open(this, 'thing', b); this.hop(); }
   }
   // ---------- Little jobs ----------
   findJob() { const p = this.G.p; let best = null, bd = 2.8; for (const j of p.jobs) { if (j.kind === 'hat' || held(p, j)) continue; const d = Math.hypot(j.x - this.x, j.z - this.z) - (j.kind === 'water' ? 0.6 : 0); if (d < bd) { bd = d; best = j; } } return best; }
@@ -256,12 +269,13 @@ export class Player {
   // The line of button help at the bottom of this player's side.
   help() {
     const p = this.G.p, d = this.d, L = []; if (this.away > 1) return `<i class="err">Player ${this.n + 1}'s controller is off</i><span>Turn it on to keep playing</span>`; if (this.panel) return ''; const say = this.errT > 0 ? `<i class="err">${this.err}</i>` : '';
-    if (this.mode === 'walk') { const b = this.near, v = this.invite(), c = this.carry, j = b && b.broken ? null : this.job; if (this.yayT > 0) L.push(`<i class="ok">${this.yay}</i>`); if (c) { const h = c.kind === 'crate' ? c.b : c.home; L.push(`<i class="tip">${this.way(h.x, h.z)} ${c.kind === 'crate' ? `Take the box to the ${c.b.name}` : c.kind === 'ask' ? `Take ${c.name} to ${c.b.name}` : `Walk ${c.name} back to the family by the ${c.b.name}`}</i>`, key('A', c.kind === 'crate' ? 'Put it down' : 'Let go'), key('B', 'Run')); return say + L.join(''); } const w = this.wish(); if (w && !(j && j.kind === 'ask' && !j.on)) L.push(`<i class="tip">${w}</i>`); if (v) L.push(key('RB', v.kind === 'ride' ? `Ride the ${v.b.name} too` : 'Help build the track')); if (j) L.push(this.jobLine()); else if (!(v && v.kind === 'draw' && v.b === b)) L.push(b ? b.broken ? key('A', `Hold to fix the ${b.name}`) : b.type === 'coaster' && !b.open ? key('A', b.F.length + b.B.length ? `Keep building ${b.name}` : 'Choose a coaster') : key('A', b.name) : key('A', 'Hop')); L.push(key('X', 'Build'), key('Y', 'Park book')); if (!v) L.push(key('B', 'Run')); if (b && b.broken && b.fix > 0) L.unshift(`<i class="bar"><u style="width:${b.fix * 100}%"></u></i>`); else if (j && j.fix > 0) L.unshift(`<i class="bar"><u style="width:${j.fix * 100}%"></u></i>`); }
+    if (this.mode === 'walk') { const b = this.near, v = this.invite(), c = this.carry, j = b && b.broken ? null : this.job; if (this.yayT > 0) L.push(`<i class="ok">${this.yay}</i>`); if (c) { const h = c.kind === 'crate' ? c.b : c.home; L.push(`<i class="tip">${this.way(h.x, h.z)} ${c.kind === 'crate' ? `Take the box to the ${c.b.name}` : c.kind === 'ask' ? `Take ${c.name} to ${c.b.name}` : `Walk ${c.name} back to the family by the ${c.b.name}`}</i>`, key('A', c.kind === 'crate' ? 'Put it down' : 'Let go'), key('B', 'Run')); return say + L.join(''); } const w = this.wish(); if (w && !(j && j.kind === 'ask' && !j.on)) L.push(`<i class="tip">${w}</i>`); if (v) L.push(key('RB', this.joinText(v))); if (j) L.push(this.jobLine()); else if (!(v && v.kind === 'draw' && v.b === b)) L.push(b ? b.broken ? key('A', `Hold to fix the ${b.name}`) : b.type === 'coaster' && !b.open ? key('A', b.F.length + b.B.length ? `Keep building ${b.name}` : 'Choose a coaster') : key('A', b.type === 'rockets' && !p.noShow(b) ? `Start the fireworks ($${SHOW.cost})` : b.name) : key('A', 'Hop')); L.push(key('X', 'Build'), key('Y', 'Park book')); if (!v) L.push(key('B', 'Run')); if (b && b.broken && b.fix > 0) L.unshift(`<i class="bar"><u style="width:${b.fix * 100}%"></u></i>`); else if (j && j.fix > 0) L.unshift(`<i class="bar"><u style="width:${j.fix * 100}%"></u></i>`); }
     else if (this.mode === 'place' && this.tool === 'move') { const c = this.chk || {}, h = this.held; if (h) return say + `<i class="${c.ok ? 'ok' : 'err'}">${c.ok ? `Moving the ${h.name.toLowerCase()}, free${this.tip ? '. ' + this.tip : ''}` : c.msg || ''}</i>` + key('A', 'Put it down') + key('RB', 'Turn') + key('B', 'Put it back'); return `<i class="${c.ok ? 'ok' : 'dim'}">${c.ok && c.b ? c.b.name : c.msg || ''}</i>` + (c.ok ? key('A', 'Pick it up') : '') + key('X', 'Menu') + key('B', 'Done'); }
     else if (this.mode === 'place') { const c = this.chk || {}, t = this.tool, it = ITEMS[t]; L.push(t === 'clear' ? `<i class="${c.ok ? 'ok' : 'dim'}">${c.ok ? (c.path ? 'Path' : c.b.name) + (c.cost < 0 ? `: get ${money(-c.cost)} back` : '') : c.msg || ''}</i>` : `<i class="${c.ok ? 'ok' : c.quiet ? 'dim' : 'err'}">${c.ok ? `${SHAPES[this.want] && t === 'coaster' ? SHAPES[this.want].name + ' ' + money(c.total) : it.name + ' ' + money(c.cost)}${this.tip ? '. ' + this.tip : ''}` : c.msg || ''}</i>`); L.push(key('A', t === 'clear' ? 'Hold to remove' : it.cat === 'path' ? 'Hold to lay path' : it.cat === 'nature' ? 'Place (or hold)' : 'Build it')); if (t !== 'path' && t !== 'clear') L.push(key('RB', 'Turn')); L.push(key('X', 'Menu'), key('B', 'Done')); return L.join(''); }
     else if (this.mode === 'draw') { const i = this.info || {}; L.push(`<i class="ok">${Math.round((i.high || 0) * 3.28)} ft up${this.end === 'F' ? `, ${Math.round((i.v || 0) * 2.24)} mph` : ''}. Spent ${money(i.cost || 0)}. About ${money(Math.round((i.home || 0) / 100) * 100)} to finish</i>`); if (!say) { const [c, t] = this.coach(); L.push(`<i class="${c}">${t}</i>`); } L.push(key('A', 'Hold to build'), key('S', '▲ climb ▼ come down'), key('B', 'Take back, money back')); if (this.end === 'F') L.push(key('X', 'Loop')); L.push(key('Y', 'Finish it')); if (!(this.mate && this.mate.mode === 'draw' && this.mate.b === this.b)) L.push(key('LB', 'Other end')); L.push(key('RB', 'Finish later')); }
     else if (this.mode === 'wait') L.push(`Waiting to get on the ${this.ride.name}…`, key('B', 'Never mind'));
-    else if (this.mode === 'ride') { const v = this.invite(); L.push(key('A', 'Hands up!'), key('X', 'Change view'), key('B', 'Get off')); if (v) L.unshift(key('RB', v.kind === 'ride' ? `Ride the ${v.b.name} too` : 'Help build the track')); }
+    else if (this.mode === 'ride') { const v = this.invite(); L.push(key('A', 'Hands up!'), key('X', 'Change view'), key('B', 'Get off')); if (v) L.unshift(key('RB', this.joinText(v))); }
+    else if (this.mode === 'boom') { const s = p.show, t = s ? Math.ceil(SHOW.len - s.t) : 0, o = this.mate; L.push(this.yayT > 0 ? `<i class="ok">${this.yay}</i>` : `<i class="tip">${o && o.mode === 'boom' ? 'Press at the same moment for a giant heart!' : 'Light up the sky!'} ${t} s</i>`, key('A', 'Boom'), key('X', 'Golden rain'), key('Y', 'Ring'), key('S', 'Aim'), key('B', 'Leave')); }
     return say + L.join('');
   }
 }

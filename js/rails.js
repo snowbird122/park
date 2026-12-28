@@ -1,6 +1,7 @@
 // Draws one roller coaster: rails, ties, supports and the train.
 import * as THREE from '../lib/three.module.js';
-import { Kit, toy } from './kit.js';
+import { Kit } from './kit.js';
+import { lit as toy } from './night.js';
 import { CAR, geo } from './models.js';
 import { PAINT, cellX, cellZ, GW, GH } from './data.js';
 import { Track, flip } from './track.js';

@@ -1,5 +1,5 @@
 // The park itself: building, guests, money, weather, breakdowns, saving. No drawing code here.
-import { GW, GH, CX, CZ, OLD, OX, OZ, XMAX, ZMIN, ZMAX, GATE, wx, wz, cellX, cellZ, DAY, ITEMS, LOAN_START, LOAN_MAX, LOAN_STEP, INTEREST, FREE_DAYS, RENT, STAFF, RED_TIME, MAX_GUESTS, NAMES, COASTER_NAMES, PAINT, GOALS, SHAPES, TOP, LIFT } from './data.js';
+import { GW, GH, CX, CZ, OLD, OX, OZ, XMAX, ZMIN, ZMAX, GATE, wx, wz, cellX, cellZ, DAY, ITEMS, LOAN_START, LOAN_MAX, LOAN_STEP, INTEREST, FREE_DAYS, RENT, STAFF, SHOW, dusk, RED_TIME, MAX_GUESTS, NAMES, COASTER_NAMES, PAINT, GOALS, SHAPES, TOP, LIFT } from './data.js';
 import { Track, connect, extend, loop, flip, speeds, LOW, STATION_LEN, LOOP_SPEED } from './track.js';
 import { jobsTick, jobPaid, SWEEP_TIP, FIX_TIP } from './jobs.js';
 import { asksTick } from './asks.js';
@@ -288,7 +288,7 @@ export class Park {
   choose(g) {
     if (g.leaving) return; const at = g.to, R = this.R;
     if (g.happy < 14) { this.think(g, 'I want to go home', 'sad', true); this.flags.unhappy = (this.flags.unhappy || 0) + 1; return this.leave(g); }
-    if (g.energy < 8 || g.cash < 4) { this.think(g, g.happy > 65 ? 'What a great day out!' : 'Time to go home', g.happy > 65 ? 'heart' : 'home', true); return this.leave(g); }
+    if (!this.show && (g.energy < 8 || g.cash < 4)) { this.think(g, g.happy > 65 ? 'What a great day out!' : 'Time to go home', g.happy > 65 ? 'heart' : 'home', true); return this.leave(g); }
     const near = need => { let best = null, bs = 1e9; for (const b of this.list) if (b.it.need === need && b.ent && b.q.length < 8) { const d = this.field(b)[at]; if (d < 0) continue; const s = d + b.q.length * 2 + Math.max(0, b.price - this.fair(b)) * 4 - b.lv * 3; if (b.price <= Math.min(g.cash, this.worth(b)) && s < bs) { bs = s; best = b; } } return best; };
     for (const [need, lim, text, icon] of [['loo', 62, 'I really need a restroom!', 'loo'], ['thirst', 60, "I'm thirsty", 'drink'], ['hunger', 60, "I'm hungry", 'food']]) if (g[need] > lim) { const b = near(need); if (b) { g.dest = b.id; return; } if (g[need] > 100) { this.think(g, need === 'loo' ? 'No restrooms! I am going home' : need === 'thirst' ? 'Nothing to drink! I am going home' : 'Nothing to eat! I am going home', icon, true); this.flags.unhappy = (this.flags.unhappy || 0) + 1; return this.leave(g); } if (R() < 0.5) this.think(g, text, icon); this.mood(g, -2.2); }
     if (g.sick > 60) { this.think(g, 'I feel a bit sick', 'sick'); g.wander = 5; g.dest = 0; return; }
@@ -342,9 +342,17 @@ export class Park {
     b.served++; this.release(g, b);
   }
 
+  // ---------- Fireworks ----------
+  noShow(b) { return this.show ? 'The show is on!' : b.lifted ? 'It is being moved right now' : this.flags.lastShow === this.day ? 'One show a night. Come back tomorrow evening' : dusk(this.clock) < 0.35 ? 'Come back when the sun goes down' : this.cash < SHOW.cost ? `A show costs ${money(SHOW.cost)}` : ''; }
+  startShow(b) { this.pay(-SHOW.cost, 'upkeep', null); this.flags.lastShow = this.day; this.show = { id: b.id, x: b.x, z: b.z, t: 0, n: 0, hearts: 0, hands: 0 }; for (const g of this.guests) if (g.state !== 'ride' && this.R() < 0.5) this.think(g, 'Ooh! Fireworks!', 'heart', true); }
+  showTick(dt) {
+    const s = this.show; if (!s) return; s.t += dt; if (s.t < SHOW.len) { if (this.R() < dt * 2 && this.guests.length) { const g = this.guests[this.R() * this.guests.length | 0]; this.think(g, ['Wow!', 'So pretty!', 'Look at that one!', 'Best night ever!'][this.R() * 4 | 0], 'heart', true); } return; }
+    this.show = null; const k = Math.min(1, (s.n + s.hearts * 3) / 45); let tips = 0; for (const g of this.guests) { this.mood(g, 7 + 11 * k); g.energy = Math.min(100, g.energy + 15 + 15 * k); if (g.cash > 8) { const t = Math.round(40 + 90 * k) / 100; g.cash -= t; tips += t; } }
+    tips = Math.round(tips); this.pay(tips, 'jobs'); this.flags.shows = (this.flags.shows || 0) + 1; this.say(`${k > 0.7 ? 'What a show!' : 'Lovely fireworks!'} Everyone is happier and staying later. Tips: ${money(tips)}`, 'goal');
+  }
   // ---------- Every step ----------
   update(dt) {
-    if (this.closed) return; this.time += dt; this.clock += dt; this.tick += dt;
+    if (this.closed) return; this.time += dt; if (!this.show) this.clock += dt; this.tick += dt; // the night waits for the fireworks
     for (const g of this.guests) {
       g.stay += dt; g.hunger += dt * 0.28; g.thirst += dt * 0.36; g.loo += dt * 0.17; g.energy -= dt * (this.weather === 'rain' ? 0.32 : 0.24); g.sick = Math.max(0, g.sick - dt * 1.1); if (g.show > 0) g.show -= dt;
       this.mood(g, -dt * (0.075 + (g.hunger > 85 ? 0.12 : 0) + (g.thirst > 85 ? 0.12 : 0) + (g.loo > 85 ? 0.16 : 0) + (this.weather === 'rain' ? 0.06 : 0)));
@@ -353,7 +361,7 @@ export class Park {
     for (const b of this.list) if (b.q) this.run(b, dt);
     if (this.guests.some(g => g.state === 'gone')) this.guests = this.guests.filter(g => g.state !== 'gone');
     for (const s of this.staff) this.work(s, dt);
-    jobsTick(this, dt); asksTick(this, dt);
+    jobsTick(this, dt); asksTick(this, dt); this.showTick(dt);
     if (this.tick >= 1) { this.tick -= 1; this.second(); }
     if (this.clock >= DAY) { this.clock -= DAY; this.newDay(); }
   }
@@ -394,6 +402,7 @@ export class Park {
     return Math.min(MAX_GUESTS, (6 + a * 5.4) * p * (0.45 + this.rating / 100 * 1.05) * (this.weather === 'rain' ? 0.45 : 1) * 0.86 ** this.missing());
   }
   second() {
+    if (this.flags.eve !== this.day && dusk(this.clock) >= 0.35 && this.clock < DAY * 0.9) { this.flags.eve = this.day; if (this.has('rockets') && this.flags.lastShow !== this.day && !this.show) this.say('The sun is going down. Time for fireworks at your stage!', 'info'); }
     const G = this.guests, day = 1 / DAY;
     for (const b of this.list) if (b.q) this.pay(-this.upkeep(b) * day, 'upkeep', b);
     this.pay(-this.rent() * day, 'upkeep'); for (const s of this.staff) this.pay(-STAFF[s.job].wage * day, 'wages'); this.pay(-this.loan * this.rate() * day, 'interest');

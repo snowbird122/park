@@ -1,5 +1,5 @@
 """Plays the real page in a headless browser with two pretend controllers.
-Usage: python tools/check.py OUTDIR basics|coaster|move|pretty|upgrade|jobs|money|save|speed|people [url]   (parts are independent: run them side by side)"""
+Usage: python tools/check.py OUTDIR basics|night|coaster|move|pretty|upgrade|jobs|money|save|speed|people [url]   (parts are independent: run them side by side)"""
 from pad import *
 PART = sys.argv[2]
 with sync_playwright() as p:
@@ -123,6 +123,16 @@ with sync_playwright() as p:
         while book() < 24 and n < 60: n += 1; ask('paint'); ev(f'__A.askDone({K},__j)')
         g.sim(2); ok('the book fills without doubles', n == 18 and ev(f'new Set({K}.flags.stickers).size') == 24, n); ask('paint'); ev(f'__A.askDone({K},__j)'); ok('and still pays when full', book() == 24); press(0, 'Y'); ev(f'{P}[0].panel.tab=4'); g.tick(3); g.shot('full'); press(0, 'B')
         ev(f'{K}.askT=0'); g.sim(4000); ok('they come by themselves', ev(f'{K}.flags.asks') >= 25); ok('at most two', ev(f'{K}.jobs.filter(j=>j.kind==="ask").length') <= 2)
+    if PART == 'night':  # evening and the fireworks show
+        begin(); ev(f'{K}.cash=9e5;{K}.weather="sun";0'); put(0, 0, 50); put(1, 6, 50); r = ev(f'{K}.build("rockets",22,40,0).ok'); ok('stage is built', r); T = f'{K}.list.find(b=>b.type==="rockets")'
+        for t, x, z in [('lamp', 28, 41), ('carousel', 32, 38), ('burgers', 27, 43)]: ev(f'{K}.build("{t}",{x},{z},0).ok')
+        x, z = ev(f'[{T}.x,{T}.z]'); at = lambda: (put(0, x, z + 5.5, 3.14), put(1, x + 9, z + 7, 3.14), g.sim(2)); at(); g.tick(2); g.shot('day'); ok('dark is off by day', ev('__game.view.night.k') == 0)
+        cash = ev(f'{K}.cash'); press(0, 'A'); g.sim(2); ok('no show by day', ev(f'!{K}.show&&{P}[0].mode==="walk"') and ev(f'{K}.cash') >= cash - 5); g.shot('dayno')
+        ev(f'{K}.clock=76;0'); g.tick(80); at(); g.tick(2); g.shot('sunset'); ev(f'{K}.clock=88;0'); g.tick(160); at(); g.tick(2); g.shot('dark'); ok('it is dark', ev('__game.view.night.k') == 1, ev('__game.view.night.k')); ok('bulbs are lit', ev('__game.view.night.fixed.k') > 100, ev('__game.view.night.fixed.k'))
+        press(0, 'A'); g.sim(1); ok('A starts the show', ev(f'!!{K}.show&&{P}[0].mode==="boom"')); g.tick(2); g.shot('invite'); press(1, 'RB'); g.sim(1); ok('RB joins from the other side', ev(f'{P}[1].mode') == 'boom'); g.sim(12, 33); press(0, 'A'); g.tick(12); press(1, 'X'); g.tick(34); g.shot('two')
+        n = ev(f'{K}.show.hearts'); g.sim(20, 33); ev('__press(0,0,1);__press(1,3,1);0'); g.sim(2, 33); ev('__press(0,0,0);__press(1,3,0);0'); ok('together makes a heart', ev(f'{K}.show.hearts') == n + 1, ev(f'{K}.show.hearts')); g.tick(46); g.shot('heart'); press(1, 'B'); g.sim(1); ok('B leaves, back where they stood', ev(f'{P}[1].mode==="walk"&&Math.hypot({P}[1].x-({x + 9}),{P}[1].z-({z + 7}))<3')); g.tick(2); g.shot('oneleft'); g.sim(800, 33); ok('the show ends', ev(f'!{K}.show&&{P}[0].mode==="walk"&&{K}.flags.shows===1')); g.tick(3); g.shot('after')
+        at(); press(0, 'A'); g.sim(1); ok('one show a night', ev(f'!{K}.show&&{K}.day===1')); g.shot('again')
+        ev('__game.G.setNight(false);0'); g.tick(200); ok('night can be switched off', ev('__game.view.night.k') == 0, ev('__game.view.night.k')); g.tick(2); g.shot('off'); ok('switch is remembered', ev('Object.keys(localStorage).some(k=>/night/.test(k)&&/off/.test(localStorage[k]))'))
     if PART == 'dress':  # colors, names, clothes
         begin(); ev(f'{K}.cash=9e5;0'); put(0, -2, 40); put(1, 30, 30); place(0, 0, 'Carousel'); g.sim(2); press(0, 'A'); put(0, 0, 50, 1.57); place(0, 2, 'Burger'); g.sim(2); press(0, 'A'); press(0, 'B'); T = lambda t: f'{K}.list.find(b=>b.type==="{t}")'
         def line(name):  # move down to a line of the open menu
@@ -254,7 +264,7 @@ with sync_playwright() as p:
         for _ in range(60):
             if ev('__game.G.test.done'): break
             g.tick(6, 60)
-        ok('six rows, all real', ev('__game.G.test.done&&__game.G.test.rows.length===6&&__game.G.test.rows.every(r=>[r.fps,r.slow,r.work].every(v=>Number.isFinite(v)&&v>0))')); g.shot('results'); press(0, 'A'); ok('A goes back to our park', ev(f'__game.G.test===null&&{K}.guests.length<50')); g.tick(3)
+        ok('seven rows, all real', ev('__game.G.test.done&&__game.G.test.rows.length===7&&__game.G.test.rows.every(r=>[r.fps,r.slow,r.work].every(v=>Number.isFinite(v)&&v>0))')); g.shot('results'); press(0, 'A'); ok('A goes back to our park', ev(f'__game.G.test===null&&{K}.guests.length<50')); g.tick(3)
         # sharpness adjusts itself
         ev('__game.auto.on=true'); w = ev('__game.size()[2]'); ok('starts sharp', w == 0, w)
     g.done()

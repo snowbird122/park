@@ -4,6 +4,7 @@ import { Kit, toy } from './kit.js';
 import { GW, GH, XMAX, ZMIN, ZMAX, GATE, wx, wz, ITEMS, CELL } from './data.js';
 import { PROPS, RIDES, dressed, geo, tinted, tints, whole, turned, Builder } from './models.js';
 import { Rails } from './rails.js';
+import { Night, lit } from './night.js';
 import { rng, at } from './sim.js';
 import { held } from './jobs.js';
 
@@ -105,11 +106,11 @@ const SUN = new THREE.Vector3(-55, 90, 50).normalize(), SX = new THREE.Vector3(0
 class RideView {
   constructor(scene, b) {
     this.b = b; this.at = [b.x, b.z, b.rot].join(); this.r = RIDES[b.type]; this.g = new THREE.Group(); this.g.position.set(b.x, 0, b.z); this.g.rotation.y = b.rot * Math.PI / 2; scene.add(this.g); this.parts = []; this.was = b.state; this.paint = -1; this.skin();
-    for (const p of this.r.parts || []) { const n = p.n || 1, q = new THREE.InstancedMesh(p.g || (p.g = p.k().geometry()), toy, n); q.userData.p = p; q.castShadow = q.receiveShadow = true; q.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, b.it.h / 2, 0), b.it.h / 2 + Math.max(b.w, b.d) * 2.4 + 4); this.g.add(q); this.parts.push(q); } this.color();
+    for (const p of this.r.parts || []) { const n = p.n || 1, q = new THREE.InstancedMesh(p.g || (p.g = p.k().geometry()), lit, n); q.userData.p = p; q.castShadow = q.receiveShadow = true; q.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, b.it.h / 2, 0), b.it.h / 2 + Math.max(b.w, b.d) * 2.4 + 4); this.g.add(q); this.parts.push(q); } this.color();
     if (b.type === 'coaster') this.rails = new Rails(scene, b); this.put = (i, k, f) => { this.parts[i].setMatrixAt(k, f(m4)); };
   }
   color() { const b = this.b; this.parts.forEach((q, j) => { const p = q.userData.p, t = tints(b.type, p, b.paint); if (b.type !== 'coaster') q.geometry = tinted('p' + b.type + j, () => ({ geometry: () => p.g }), b.type, b.paint); if (p.tint) { for (let i = 0; i < q.count; i++) q.setColorAt(i, col.set(t[i % t.length])); q.instanceColor.needsUpdate = true; } }); }
-  skin() { const b = this.b, own = b.type === 'coaster', pt = b.paint || 0, k = 's' + b.type + (own ? pt : '') + (b.lv ? '*' + b.lv : ''), id = k + '~' + pt; if (id === this.paint) return; this.paint = id; if (this.still) this.g.remove(this.still); this.still = new THREE.Mesh(own ? geo(k, () => dressed(b, pt)) : tinted(k, () => dressed(b, 0), b.type, pt), toy); if (this.parts.length) this.color(); this.still.castShadow = this.still.receiveShadow = true; this.g.add(this.still); }
+  skin() { const b = this.b, own = b.type === 'coaster', pt = b.paint || 0, k = 's' + b.type + (own ? pt : '') + (b.lv ? '*' + b.lv : ''), id = k + '~' + pt; if (id === this.paint) return; this.paint = id; if (this.still) this.g.remove(this.still); this.still = new THREE.Mesh(own ? geo(k, () => dressed(b, pt)) : tinted(k, () => dressed(b, 0), b.type, pt), lit); if (this.parts.length) this.color(); this.still.castShadow = this.still.receiveShadow = true; this.g.add(this.still); }
   update(p, now) {
     const b = this.b; if (this.was === 'run' && b.state !== 'run' && this.r.parts) b.rest = (b.rest || 0) + turned(b); this.was = b.state;
     if (this.r.pose) { this.r.pose(b, this.put); for (const q of this.parts) q.instanceMatrix.needsUpdate = true; }
@@ -123,7 +124,7 @@ export class View {
   constructor(scene) {
     this.scene = scene; this.world = scenery(scene); this.time = 0; this.riding = [null, null]; this.lift = [null, null]; this.wet = 0;
     this.hemi = new THREE.HemisphereLight(0xe6f6ff, 0x8fbf6a, 1.75); this.sun = new THREE.DirectionalLight(0xfff0d2, 2.5); this.sun.position.set(-55, 90, 50); this.sun.castShadow = true; const s = this.sun.shadow; s.mapSize.set(2048, 2048); s.normalBias = 0.12; scene.add(this.hemi, this.sun, this.sun.target); this.shade([[0, 0]]); scene.fog = new THREE.Fog(0xd8f1ff, 150, 560); scene.background = new THREE.Color(0xd8f1ff);
-    this.path = new THREE.Mesh(new THREE.BufferGeometry(), toy); this.path.receiveShadow = true; this.path.frustumCulled = false; scene.add(this.path); this.props = {}; this.rides = new Map(); this.pops = new Map();
+    this.night = new Night(this); this.path = new THREE.Mesh(new THREE.BufferGeometry(), lit); this.path.receiveShadow = true; this.path.frustumCulled = false; scene.add(this.path); this.props = {}; this.rides = new Map(); this.pops = new Map();
     const cap = (r, h, a, b) => new THREE.CapsuleGeometry(r, h, a, b), G = { body: cap(0.3, 0.42, 3, 9).translate(0, 0.86, 0), head: new THREE.SphereGeometry(0.31, 11, 8).translate(0, 1.6, 0), hair: new THREE.SphereGeometry(0.335, 11, 5, 0, TAU, 0, Math.PI * 0.52).rotateX(-0.35).translate(0, 1.63, -0.02), legL: cap(0.11, 0.32, 2, 6).translate(0, -0.22, 0), legR: cap(0.11, 0.32, 2, 6).translate(0, -0.22, 0) };
     this.crowd = {}; for (const k in G) { this.crowd[k] = instanced(scene, G[k], MAXP, { mat: plain, cast: k === 'body', receive: k === 'body', moving: true }); this.crowd[k].setColorAt(0, col.set(0xffffff)); } this.who = new Array(MAXP).fill(null);
     this.loons = instanced(scene, new THREE.SphereGeometry(0.42, 10, 8).scale(1, 1.18, 1), 200, { mat: plain, moving: true }); this.strings = instanced(scene, new THREE.BoxGeometry(0.025, 1, 0.025).translate(0, 0.5, 0), 200, { mat: plain, moving: true });
@@ -140,13 +141,13 @@ export class View {
     this.arrows = [0x3f8cff, 0xff4f9b].map(c => { const h = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.62, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, fog: false })); h.renderOrder = 9; h.visible = false; scene.add(h); return h; });
     const rp = [], RR = rng(3); for (let i = 0; i < 520; i++) { const x = (RR() - 0.5) * 90, y = RR() * 36, z = (RR() - 0.5) * 90; for (const o of [0, 36]) rp.push(x, y + o, z, x + 0.12, y + o + 1.2, z); } this.rain = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)), new THREE.LineBasicMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.55 })); this.rain.frustumCulled = false; this.rain.visible = false; scene.add(this.rain);
   }
-  setPark(p) { this.p = p; for (const r of this.rides.values()) r.dispose(); this.rides.clear(); this.pops.clear(); this.pathV = this.thingV = -1; this.fresh = true; this.lift.fill(null); this.who.fill(null); this.coins.length = this.dots.length = 0; this.riding = [null, null]; this.sync(0); this.fresh = false; }
+  setPark(p) { this.p = p; for (const r of this.rides.values()) r.dispose(); this.rides.clear(); this.pops.clear(); this.pathV = this.thingV = -1; this.fresh = true; this.lift.fill(null); this.who.fill(null); this.coins.length = this.dots.length = 0; this.riding = [null, null]; this.sync(0); this.fresh = false; this.fresh2 = true; this.night.key = ''; }
   sync(now) {
     const p = this.p; if (this.pathV !== p.pathV) { this.pathV = p.pathV; this.path.geometry.dispose(); this.path.geometry = buildPaths(p); }
     const up = this.lift.map(b => b ? b.id : 0), uk = up.join(); if (this.thingV === p.thingV && this.liftK === uk) return; this.thingV = p.thingV; this.liftK = uk; const by = {}, seen = this.seen || new Map(), next = new Map(); // which things were here last time, and how upgraded
     for (const b of p.list) { if (up.includes(b.id)) continue; /* in someone's hands */ if (!this.fresh && (!seen.has(b.id) || b.lv && seen.get(b.id) !== b.lv)) this.pops.set(b.id, this.time); next.set(b.id, b.lv); if (RIDES[b.type]) { let r = this.rides.get(b.id); if (r && r.at !== [b.x, b.z, b.rot].join()) { r.dispose(); this.rides.delete(b.id); r = null; } if (r) r.skin(); else this.rides.set(b.id, new RideView(this.scene, b)); } else { const t = b.type + (b.lv || '') + (b.paint ? '~' + b.paint : ''); (by[t] = by[t] || []).push(b); } } this.seen = next;
     for (const [id, r] of this.rides) if (!p.things.has(id) || up.includes(id)) { r.dispose(); this.rides.delete(id); }
-    for (const t of new Set([...Object.keys(PROPS), ...Object.keys(this.props), ...Object.keys(by)])) { const l = by[t] || []; let q = this.props[t]; if (!q && !l.length) continue; if (!q || q.instanceMatrix.count < l.length) { if (q) { this.scene.remove(q); q.dispose(); } q = this.props[t] = instanced(this.scene, tinted(t.split('~')[0], PROPS[t.split('~')[0]], l[0].type, l[0].paint), l.length + (l[0].paint ? 4 : 40), { cast: true, receive: true }); } q.userData.l = l; l.forEach((b, i) => q.setMatrixAt(i, this.spot(b, m4))); q.count = l.length; q.instanceMatrix.needsUpdate = true; }
+    for (const t of new Set([...Object.keys(PROPS), ...Object.keys(this.props), ...Object.keys(by)])) { const l = by[t] || []; let q = this.props[t]; if (!q && !l.length) continue; if (!q || q.instanceMatrix.count < l.length) { if (q) { this.scene.remove(q); q.dispose(); } q = this.props[t] = instanced(this.scene, tinted(t.split('~')[0], PROPS[t.split('~')[0]], l[0].type, l[0].paint), l.length + (l[0].paint ? 4 : 40), { cast: true, receive: true, mat: l[0].it.cat === 'shop' || l[0].type === 'lamp' ? lit : toy }); } q.userData.l = l; l.forEach((b, i) => q.setMatrixAt(i, this.spot(b, m4))); q.count = l.length; q.instanceMatrix.needsUpdate = true; }
   }
   spot(b, o) { const s = this.pops.has(b.id) ? pop((this.time - this.pops.get(b.id)) / 0.45) : 1; if (b.wild) { const h = (b.id * 7919 % 97) / 97, k = 0.85 + h * 0.5; return yawM(o, b.x + (h - 0.5) * 1.6, 0, b.z + ((h * 13 % 1) - 0.5) * 1.6, h * 30, k); } return yawM(o, b.x, 0.02, b.z, b.rot * Math.PI / 2, 0.6 + 0.4 * s, Math.max(0.01, s) * (this.dry.has(b.id) ? 0.5 : 1)); }
   wilt() { // flowers waiting for water droop and turn brown
@@ -158,7 +159,7 @@ export class View {
     for (const r of this.rides.values()) r.update(p, now);
     this.bub.begin(); this.people(dt); this.effects(dt); this.bub.end();
     if (this.litN !== p.litter.length || this.litL !== p.litter[p.litter.length - 1]) { this.litN = p.litter.length; this.litL = p.litter[this.litN - 1]; const n = Math.min(400, this.litN); for (let i = 0; i < n; i++) this.litter.setMatrixAt(i, yawM(m4, p.litter[i].x, 0, p.litter[i].z, p.litter[i].r || i)); this.litter.count = n; this.litter.instanceMatrix.needsUpdate = true; }
-    const w = p.weather === 'rain' ? 1 : 0; this.wet += Math.max(-dt / 3, Math.min(dt / 3, w - this.wet)); const k = this.wet; this.sun.intensity = 2.5 - 1.5 * k; this.hemi.intensity = 1.75 - 0.25 * k; this.scene.fog.color.set(0xd8f1ff).lerp(col.set(0x9fb2c4), k); this.scene.fog.near = 150 - 70 * k; this.world.sky.material.color.setScalar(1).lerp(col.set(0x9aa9b8), k); this.world.clouds.material.color.setScalar(1 - 0.35 * k); this.world.clouds.rotation.y += dt * 0.004;
+    const w = p.weather === 'rain' ? 1 : 0; this.wet += Math.max(-dt / 3, Math.min(dt / 3, w - this.wet)); const k = this.wet; this.night.update(p, dt, k); this.world.clouds.rotation.y += dt * 0.004;
     this.rain.visible = k > 0.05; this.rain.material.opacity = 0.5 * k; this.rain.position.y = -(this.time * 34 % 36);
   }
   people(dt) {
@@ -220,7 +221,7 @@ export class View {
     const u = SX.x * x + SX.z * z, v = SY.x * x + SY.z * z, du = Math.round(u / t) * t - u, dv = Math.round(v / t) * t - v; // whole shadow dots only, so edges do not crawl
     this.sun.target.position.set(x, 0, z).addScaledVector(SX, du).addScaledVector(SY, dv); this.sun.position.copy(this.sun.target.position).addScaledVector(SUN, D);
   }
-  before(cam, height, fx, fz) { this.bub.mat.uniforms.vh.value = height; this.rain.position.x = fx; this.rain.position.z = fz; this.world.sky.position.set(cam.position.x, 0, cam.position.z); }
+  before(cam, height, fx, fz) { this.bub.mat.uniforms.vh.value = this.night.U.vh.value = height; this.rain.position.x = fx; this.rain.position.z = fz; this.world.sky.position.set(cam.position.x, 0, cam.position.z); }
 }
 function put(m, o, c, s, k, x, y, z) { m[o] = c; m[o + 1] = 0; m[o + 2] = -s; m[o + 4] = 0; m[o + 5] = k; m[o + 6] = 0; m[o + 8] = s; m[o + 9] = 0; m[o + 10] = c; m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1; }
 function leg(m, o, c, s, k, w, x, y, z) { const a = Math.cos(w), b = Math.sin(w); m[o] = c; m[o + 1] = 0; m[o + 2] = -s; m[o + 4] = s * b; m[o + 5] = k * a; m[o + 6] = c * b; m[o + 8] = s * a; m[o + 9] = -k * b; m[o + 10] = c * a; m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1; }

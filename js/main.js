@@ -37,7 +37,7 @@ const scene = new THREE.Scene(), view = new View(scene), fr = newFrame(), fr2 = 
 const G = {
   portrait, colors: b => snapAt(b),
   p: null, view, sound, players: [], scene: 'title', paused: false, time: 0, test: null, savedO: null, saveT: 0, savedAt: 0, whee: 0,
-  toast(t, k) { this.ui.toast(t, k); },
+  toast(t, k) { this.ui.toast(t, k); }, night: store.get('night') !== 'off', setNight(v) { this.night = view.night.on = v; store.set('night', v ? 'on' : 'off'); },
   pause(v) { this.paused = v; this.toast(v ? 'The clock has stopped. You can still build' : 'The clock is going again', 'info'); },
   saved() { return this.savedO; },
   save(loud) { if (this.scene !== 'play' || this.test || this.p.closed) return; const ok = savePark(this.p); this.savedAt = ok ? performance.now() : 0; this.saveT = 0; if (loud || !ok) this.toast(ok ? 'Saved' : 'Could not save on this Xbox profile', ok ? 'good' : 'bad'); },
@@ -48,6 +48,7 @@ const G = {
   async bring(code) { let msg = 'No park was found for that code. Check each letter.'; try { const raw = await bringPark(code); if (raw) { const o = JSON.parse(raw); Park.load(o); this.begin(o); return; } } catch (e) { msg = 'That did not work. Check the internet and try again.'; } this.ui.middle('code', { code: '', msg }); },
   startTest() { startTest(); },
 };
+view.night.on = G.night; view.night.boom = (what, kind) => { if (G.scene === 'play') sound.play(what === 'launch' ? what : kind === 'heart' ? 'heart' : 'burst'); };
 G.ui = new UI(G); G.players = [new Player(G, 0), new Player(G, 1)];
 G.players.forEach((q, i) => { const l = store.json('look' + i); if (l) { Object.assign(q.look, l); try { view.builders[i].dress(q.look); } catch (e) { } } }); { const s = store.json('sound'); if (s) sound.set(s[0], s[1]); }
 G.savedO = store.json('save'); if (G.savedO && G.savedO.ver === 1 && !store.get('small')) store.set('small', store.get('save')); // keep one copy from before the park grew
@@ -83,8 +84,9 @@ function aim(i, kind, aspect, dt) { // eases camera i towards T
   const c = cams[i]; if (c.kind !== kind) { c.kind = kind; c.t = 0; } c.t += dt; const far = c.pos.distanceTo(T.pos) > 90; const k = c.fresh || far ? 1 : 1 - Math.exp(-dt * (T.k * Math.min(1, 0.3 + c.t * 0.9))); c.fresh = false;
   c.pos.lerp(T.pos, k); c.at.lerp(T.at, k); c.up.lerp(T.up, k).normalize(); c.fov += (T.fov - c.fov) * k; const m = c.cam; m.aspect = aspect; m.fov = c.fov; m.up.copy(c.up); m.position.copy(c.pos); m.lookAt(c.at); m.updateProjectionMatrix(); c.x = c.at.x; c.z = c.at.z;
 }
+function skyCam(s, aspect) { T.up.set(0, 1, 0); T.fov = aspect > 1.3 ? 50 : 64; T.k = 3; T.pos.set(s.x, 7, s.z + 27); T.at.set(s.x, 19.5, s.z - 12); } // low down, looking up at the fireworks
 function solo(i, q, aspect, dt, full) { // player q's own view on camera i
-  let kind = q.mode; const side = full && q.panel ? 0.33 : 0; c0hide[i] = -1; if (q.mode === 'draw') drawCam(q, side); else if (q.mode === 'ride' && q.ride) { const m = rideCam(q); kind += m; if (m === 1) c0hide[i] = q.n; } else { const big = q.mode === 'place' && ITEMS[q.tool] ? Math.max(0, ITEMS[q.tool].h - 6) * 0.7 : 0, b = q.panel && q.panel.b, f = q.frame; if (b && f) { const d = full ? Math.max(44, f.r * 2.3 + f.h * 0.7 + 14) : Math.max(50, f.r * 3.7 + 12); walkCam(f.x, f.z + (full ? 0 : d * 0.24), d, full ? 0.33 : 0); T.at.y = full ? f.h * 0.25 : 0; T.k = 3; } else if (b && G.p.things.has(b.id)) { walkCam(b.x, b.z, 30 + b.it.h * 0.9 + b.w, full ? 0.33 : 0); T.at.y = b.it.h * 0.3; T.pos.y += b.it.h * 0.3; T.k = 5; } else walkCam(q.x, q.z, 32 + big, side); kind = b ? 'look' : 'walk'; } aim(i, kind, aspect, dt);
+  let kind = q.mode; const side = full && q.panel ? 0.33 : 0; c0hide[i] = -1; if (q.mode === 'draw') drawCam(q, side); else if (q.mode === 'boom' && G.p.show) skyCam(G.p.show, aspect); else if (q.mode === 'ride' && q.ride) { const m = rideCam(q); kind += m; if (m === 1) c0hide[i] = q.n; } else { const big = q.mode === 'place' && ITEMS[q.tool] ? Math.max(0, ITEMS[q.tool].h - 6) * 0.7 : 0, b = q.panel && q.panel.b, f = q.frame; if (b && f) { const d = full ? Math.max(44, f.r * 2.3 + f.h * 0.7 + 14) : Math.max(50, f.r * 3.7 + 12); walkCam(f.x, f.z + (full ? 0 : d * 0.24), d, full ? 0.33 : 0); T.at.y = full ? f.h * 0.25 : 0; T.k = 3; } else if (b && G.p.things.has(b.id)) { walkCam(b.x, b.z, 30 + b.it.h * 0.9 + b.w, full ? 0.33 : 0); T.at.y = b.it.h * 0.3; T.pos.y += b.it.h * 0.3; T.k = 5; } else walkCam(q.x, q.z, 32 + big, side); kind = b ? 'look' : 'walk'; } aim(i, kind, aspect, dt);
 }
 const c0hide = [-1, -1];
 function render(dt) {
@@ -93,7 +95,7 @@ function render(dt) {
   else if (G.scene === 'title' || t || !js.length) { const a = G.time * 0.05; T.up.set(0, 1, 0); T.fov = 42; T.k = 3; T.pos.set(Math.sin(a) * 74, 34, 6 + Math.cos(a) * 74); T.at.set(0, 5, 4); aim(0, 'title', full, dt); }
   else if (js.length === 1) solo(0, js[0], full, dt, true);
   else {
-    const [p, q] = js, same = p.mode === 'ride' && q.mode === 'ride' && p.ride === q.ride, own = o => o.panel || o.mode === 'draw' || o.mode === 'ride', sep = Math.max(Math.abs(p.x - q.x), Math.abs(p.z - q.z) * 1.7);
+    const [p, q] = js, same = p.mode === 'ride' && q.mode === 'ride' && p.ride === q.ride || p.mode === 'boom' && q.mode === 'boom', own = o => o.panel || o.mode === 'draw' || o.mode === 'ride' || o.mode === 'boom', sep = Math.max(Math.abs(p.x - q.x), Math.abs(p.z - q.z) * 1.7);
     if (same) solo(0, p, full, dt, true); else if (own(p) || own(q)) two = true; else if (split ? sep > 40 : sep > 47) two = true;
     else { zoom += (Math.max(32, 21 + sep * 0.9) - zoom) * Math.min(1, dt * 4); const big = Math.max(...js.map(o => o.mode === 'place' && ITEMS[o.tool] ? Math.max(0, ITEMS[o.tool].h - 6) * 0.6 : 0)); walkCam((p.x + q.x) / 2, (p.z + q.z) / 2, zoom + big); aim(0, 'walk', full, dt); }
     if (two) { if (!split) { const [a, b] = cams; b.pos.copy(a.pos); b.at.copy(a.at); b.up.copy(a.up); b.fov = a.fov; b.fresh = false; b.kind = ''; } solo(0, p, full / 2, dt); solo(1, q, full / 2, dt); zoom = 58; }
@@ -141,10 +143,10 @@ function smooth(ms) {
 }
 
 // ---------- The speed test ----------
-const STEPS = [{ name: 'Busy park, 200 guests', n: 200, view: 'one' }, { name: 'Packed park, 450 guests', n: 450, view: 'one' }, { name: 'Close up, 450 guests', n: 450, view: 'near' }, { name: 'Split screen, 450 guests', n: 450, view: 'split' }, { name: 'Riding a coaster, 450 guests', n: 450, view: 'ride' }, { name: 'Split screen, softer picture', n: 450, view: 'split', level: 2 }];
+const STEPS = [{ name: 'Busy park, 200 guests', n: 200, view: 'one' }, { name: 'Packed park, 450 guests', n: 450, view: 'one' }, { name: 'Close up, 450 guests', n: 450, view: 'near' }, { name: 'Split screen, 450 guests', n: 450, view: 'split' }, { name: 'Riding a coaster, 450 guests', n: 450, view: 'ride' }, { name: 'Split screen, softer picture', n: 450, view: 'split', level: 2 }, { name: 'Split screen at night', n: 450, view: 'split', night: 1 }];
 const WARM = 1.2, px = new Uint8Array(4); let MEASURE = 4.5, PROBES = 24;
 function startTest() { G.save(); G.calm(); G.test = { i: 0, clock: 0, t: 0, frames: [], work: [], rows: [], done: false, was: G.p, level }; G.p = demoPark(450); view.setPark(G.p); beginStep(); }
-function beginStep() { const t = G.test, s = STEPS[t.i]; store.set('test-step', s.name); crowd(G.p, s.n); level = s.level || 0; resize(); t.t = 0; t.frames = []; t.work = []; split = s.view === 'split'; for (const c of cams) c.fresh = true; $('testmsg').textContent = `Testing ${t.i + 1} of ${STEPS.length}: ${s.name}`; hud(); }
+function beginStep() { const t = G.test, s = STEPS[t.i]; store.set('test-step', s.name); crowd(G.p, s.n); G.p.clock = s.night ? 90 : 0; view.fresh2 = true; level = s.level || 0; resize(); t.t = 0; t.frames = []; t.work = []; split = s.view === 'split'; for (const c of cams) c.fresh = true; $('testmsg').textContent = `Testing ${t.i + 1} of ${STEPS.length}: ${s.name}`; hud(); }
 function testCams(dt, full) {
   const t = G.test, s = STEPS[t.i], a = t.clock * 0.12; if (s.view === 'split') { walkCam(-14 + Math.sin(a) * 12, 10 + Math.cos(a) * 10, 36); aim(0, 't', full / 2, dt); walkCam(22 - Math.sin(a) * 12, 6 - Math.cos(a) * 10, 36); aim(1, 't', full / 2, dt); return; }
   if (s.view === 'ride') { const b = G.p.list.find(b => b.track); if (b) { b.hurry = false; if (b.state === 'load') { b.state = 'run'; b.t = 0; b.lap = 0; } G.fake = G.fake || { camMode: 0 }; G.fake.ride = b; G.fake.seatAt = view.seat(b, 0, G.fake.m || (G.fake.m = new THREE.Matrix4())); rideCam(G.fake); aim(0, 'tr', full, dt); return; } } walkCam(Math.sin(a) * 16, 8 + Math.cos(a) * 10, s.view === 'near' ? 30 : 62); aim(0, 't', full, dt);

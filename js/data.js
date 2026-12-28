@@ -6,6 +6,9 @@ export const GATE = [CX, GH - 1];
 export const wx = cx => (cx - CX) * CELL, wz = cz => (cz - CZ) * CELL;
 export const cellX = x => Math.round(x / CELL) + CX, cellZ = z => Math.round(z / CELL) + CZ;
 export const DAY = 120; // seconds in a park day
+export const hour = clock => 9 + clock / DAY * 13; // the park is open from 9 in the morning to 10 at night
+export const dusk = clock => { const f = clock / DAY; return f > 0.97 ? (1 - f) / 0.03 : f < 0.6 ? 0 : Math.min(1, (f - 0.6) / 0.12); }; // 0 by day, 1 in the dark
+export const SHOW = { len: 22, cost: 150 }; // a fireworks show: seconds, dollars
 
 // w,d: size in squares. h: height in metres. fun / thrill / sick: 0 to 10. upkeep: per day.
 export const ITEMS = {
@@ -45,6 +48,7 @@ export const ITEMS = {
   windmill: { cat: 'nature', name: 'Windmill', cost: 220, w: 2, d: 2, h: 10, pretty: 4.5, star: 1.5, tip: 'You can see it from all over the park.' },
   pond: { cat: 'nature', name: 'Duck Pond', cost: 320, w: 3, d: 2, h: 2, pretty: 6, star: 2.5, tip: 'Lily pads and a family of ducks.' },
   dino: { cat: 'nature', name: 'Dino Hedge', cost: 400, w: 3, d: 2, h: 8, pretty: 7, star: 3.5, tip: 'It took a very long time to clip.' },
+  rockets: { cat: 'nature', name: 'Fireworks Stage', cost: 800, w: 2, d: 2, h: 4, pretty: 2, tip: 'After dark, walk up to it together and put on a show. One show a night.' },
   castle: { cat: 'nature', name: 'Fairy Castle', cost: 2000, w: 4, d: 3, h: 17, pretty: 16, star: 4.5, tip: 'The pride of a five star park.' },
   goldbun: { cat: 'nature', name: 'Golden Bunny', cost: 150, w: 1, d: 1, h: 5, pretty: 4, stick: 8, tip: 'You earned this one with your stickers.' },
   rainbow: { cat: 'nature', name: 'Rainbow', cost: 250, w: 3, d: 1, h: 7, pretty: 6, stick: 16, tip: 'You earned this one with your stickers.' },
@@ -79,6 +83,7 @@ export const GOALS = [
   { id: 'r3', text: 'Reach 3 stars', pay: 800, done: p => p.rating >= 60 },
   { id: 'up1', text: 'Upgrade a ride or a stall', pay: 300, done: p => p.list.some(b => b.lv) },
   { id: 'coaster', text: 'Build a roller coaster. A little one counts!', pay: 1000, done: p => p.list.some(b => b.type === 'coaster' && b.open) },
+  { id: 'show', text: 'Build a Fireworks Stage and put on a show after dark', pay: 1000, done: p => p.flags.shows > 0 },
   { id: 'g150', text: 'Have 150 guests in the park', pay: 1200, done: p => p.guests.length >= 150 },
   { id: 'helper2', text: 'Do 40 little jobs for your guests', pay: 800, done: p => p.flags.jobs >= 40 },
   { id: 'two', text: 'Run two roller coasters', pay: 1500, done: p => p.list.filter(b => b.type === 'coaster' && b.open).length >= 2 },
