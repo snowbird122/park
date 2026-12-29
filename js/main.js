@@ -17,7 +17,7 @@ const $ = id => document.getElementById(id), V3 = (x = 0, y = 0, z = 0) => new T
 // ---------- Picture ----------
 const canvas = $('view'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }), gl = renderer.getContext();
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.info.autoReset = false; renderer.setPixelRatio(1);
-const LEVELS = [1, 0.9, 0.8, 0.7]; let W = 0, H = 0, level = 0, portrait, snapAt;
+const LEVELS = [1, 0.9, 0.8, 0.7, 0.6]; let W = 0, H = 0, level = 0, portrait, snapAt;
 function resize() { const vw = innerWidth, vh = innerHeight; H = Math.max(360, Math.round(Math.min(1080, vh * Math.min(devicePixelRatio || 1, 2)) * LEVELS[level])); W = Math.max(320, Math.round(H * vw / Math.max(1, vh))); renderer.setSize(W, H, false); }
 { // if the browser magnifies the page, shrink the page by the same amount so the whole park still fits the screen
   const vv = window.visualViewport, fit = () => { const s = vv.scale || 1; document.body.style.transformOrigin = '0 0'; document.body.style.transform = s > 1.01 ? `translate(${vv.offsetLeft}px,${vv.offsetTop}px) scale(${1 / s})` : ''; };
@@ -105,7 +105,7 @@ function solo(i, q, aspect, dt, full) { // player q's own view on camera i
 }
 const c0hide = [-1, -1];
 function render(dt) {
-  while (later.length) later.shift()[1](); renderer.shadowMap.needsUpdate = true; renderer.info.reset(); const js = G.players.filter(q => q.joined), full = W / H, t = G.test; let two = false; c0hide[0] = c0hide[1] = -1;
+  while (later.length) later.shift()[1](); renderer.shadowMap.needsUpdate = !(auto.on && level && !G.test && (auto.odd = !auto.odd)); /* struggling: shadows every second picture */ renderer.info.reset(); const js = G.players.filter(q => q.joined), full = W / H, t = G.test; let two = false; c0hide[0] = c0hide[1] = -1;
   if (t && !t.done) testCams(dt, full);
   else if (G.scene === 'title' || t || !js.length) { const a = G.time * 0.05; T.up.set(0, 1, 0); T.fov = 42; T.k = 3; T.pos.set(Math.sin(a) * 74, 34, 6 + Math.cos(a) * 74); T.at.set(0, 5, 4); aim(0, 'title', full, dt); }
   else if (js.length === 1) solo(0, js[0], full, dt, true);
@@ -151,10 +151,13 @@ function update(dt) {
 addEventListener('visibilitychange', () => { if (document.hidden) G.save(); }); addEventListener('pagehide', () => G.save());
 
 // ---------- Keeping it smooth: soften the picture a little when it is struggling ----------
-const auto = { on: true, slow: 0, good: 0, need: 12, avg: 16.7 };
+const auto = { on: true, slow: 0, good: 0, need: 12, avg: 16.7, up: 1e9, odd: false, two: false, at: [0, 0] }; // up: seconds since it was last sharpened. at: what suited one view and split screen
 function smooth(ms) {
   if (!auto.on || G.test || ms > 200) return; auto.avg += (ms - auto.avg) * 0.06; if (auto.avg > 18.6) { auto.slow += ms / 1000; auto.good = 0; } else { auto.slow = Math.max(0, auto.slow - ms / 1000); auto.good += auto.avg < 17.4 ? ms / 1000 : 0; }
-  if (auto.slow > 1.5 && level < LEVELS.length - 1) { level++; auto.slow = 0; auto.avg = 16.7; auto.need = Math.min(120, auto.need * 1.6); resize(); } else if (auto.good > auto.need && level > 0) { level--; auto.good = 0; auto.avg = 16.7; resize(); }
+  const set = v => { v = Math.max(0, Math.min(LEVELS.length - 1, v)); auto.slow = auto.good = 0; auto.avg = 16.7; if (v !== level) { level = v; resize(); } auto.at[+auto.two] = level; }; auto.up += ms / 1000;
+  if (auto.two !== split) { auto.two = split; set(split ? Math.max(...auto.at) : auto.at[0]); auto.up = 1e9; return; } // two views cost more than one, so each keeps its own sharpness
+  if (auto.slow > 0.8 && level < LEVELS.length - 1) { if (auto.up < 30) auto.need = Math.min(600, auto.need * 4); set(level + (auto.avg > 24 ? 2 : 1)); } // sharpening did not last: wait much longer before trying again
+  else if (auto.good > auto.need && level > 0) { set(level - 1); auto.up = 0; }
 }
 
 // ---------- The speed test ----------
@@ -189,5 +192,5 @@ function tick(ms) {
 }
 G.p = backdrop(); view.setPark(G.p); { const died = store.get('test-step'); if (died) { store.set('test-step', null); $('note').textContent = `Last time the speed test stopped during "${died}". Please tell Claude.`; } }
 $('loading').style.display = 'none'; hud(); window.__ready = true;
-window.__game = { G, update, view, renderer, cams, tick, STEPS, auto, quick(m, n) { MEASURE = m; PROBES = n; }, pause(v) { manual = v; if (!v) { last = 0; requestAnimationFrame(frame); } }, size: () => [W, H, level], split: () => split, Park, demoPark };
+window.__game = { G, update, view, renderer, cams, tick, STEPS, auto, smooth, quick(m, n) { MEASURE = m; PROBES = n; }, pause(v) { manual = v; if (!v) { last = 0; requestAnimationFrame(frame); } }, size: () => [W, H, level], split: () => split, Park, demoPark };
 requestAnimationFrame(frame);

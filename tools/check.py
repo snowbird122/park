@@ -270,4 +270,9 @@ with sync_playwright() as p:
         ok('seven rows, all real', ev('__game.G.test.done&&__game.G.test.rows.length===7&&__game.G.test.rows.every(r=>[r.fps,r.slow,r.work].every(v=>Number.isFinite(v)&&v>0))')); g.shot('results'); press(0, 'A'); ok('A goes back to our park', ev(f'__game.G.test===null&&{K}.guests.length<50')); g.tick(3)
         # sharpness adjusts itself
         ev('__game.auto.on=true'); w = ev('__game.size()[2]'); ok('starts sharp', w == 0, w)
+        F = lambda ms, s: ev(f'(()=>{{for(let t=0;t<{s}*1000;t+={ms})__game.smooth({ms});return __game.size()[2]}})()'); ok('smooth play stays sharp', F(16.7, 60) == 0)
+        a = F(22, 2.5); ok('a little slow: softens within 2.5 seconds', a >= 1, a); b = F(33, 6); ok('very slow: as soft as it goes', b == 4, b); c = F(16.7, 14); ok('smooth again: sharpens one step', c == 3, c); F(25, 3); d = F(16.7, 30); ok('that did not last, so it waits longer before trying again', d == 4, d)
+        ev('__pads[1].axes=[1,-1,0,0];0'); press(1, 'A'); n = 0
+        while not ev('__game.split()') and n < 40: g.sim(20); g.tick(1); n += 1
+        ok('they walk apart: split screen', ev('__game.split()')); ev('__game.auto.at=[1,3];0'); ok('split screen keeps its own sharpness', F(16.7, 0.1) == 3, ev('__game.size()')); ok('and softens too', F(33, 6) == 4); ok('one view was left alone', ev('__game.auto.at[0]') == 1); g.stick(1); g.shot('soft'); r = ev('(()=>{const s=[];for(let i=0;i<4;i++){__game.tick(16);s.push(__game.renderer.info.render.calls)}return s})()'); ok('shadows every second picture', min(r[0], r[2]) > max(r[1], r[3]) + 6 or min(r[1], r[3]) > max(r[0], r[2]) + 6, r)
     g.done()
