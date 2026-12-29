@@ -11,6 +11,16 @@ const books = () => ({ gate: 0, rides: 0, shops: 0, goals: 0, build: 0, upkeep: 
 // What running the park earned, leaving out building and rewards.
 export const profit = b => b.gate + b.rides + b.shops + b.upkeep + b.wages + b.stock + b.interest + (b.jobs || 0);
 export const money = v => (v < 0 ? '-$' : '$') + Math.abs(Math.round(v)).toLocaleString('en-US');
+// Early versions could turn the cash into "not a number" (a price on the restrooms, then an upgrade). Puts a saved
+// park like that right: works the cash out again from the go-back points and the books, never leaving less than there was.
+export function mend(o) {
+  const fin = Number.isFinite; if (!o || !o.things || !o.today) return o; const days = (o.past || []).concat(o.today), first = o.day - days.length + 1, lost = !fin(o.cash), hole = days.findIndex(d => Object.values(d).some(v => !fin(v)));
+  let odd = lost || hole >= 0; for (const t of o.things) { const e = t[5]; if (!e) continue; if (!fin(e.p)) { e.p = (ITEMS[t[0]] || {}).price || 1; odd = true; } for (const d of [e.t, e.y]) for (const k in d) if (!fin(d[k])) d[k] = 0; } if (!odd) return o;
+  for (const d of days) for (const k in d) if (!fin(d[k])) { const l = days.map(q => q[k]).filter(fin); d[k] = l.length ? l.reduce((a, b) => a + b, 0) / l.length : 0; } // a lost number is taken to be like the other days
+  const S = (o.snaps || []).filter(s => fin(s.cash) && s.day >= first).map(s => ({ s, v: s.cash + o.loan - JSON.parse(s.data).loan + days.slice(s.day - first).reduce((a, d) => a + Object.values(d).reduce((x, y) => x + y, 0), 0) }));
+  const last = lost ? S[S.length - 1] : hole >= 0 && S.filter(q => q.s.day <= first + hole).pop(), best = Math.max(...S.map(q => q.v)), v = Math.round(Math.max(best, last ? last.s.cash : -Infinity, lost ? S.length ? 0 : LOAN_START : o.cash));
+  if (lost || v > o.cash + 1) { o.cash = v; o.red = 0; o.closed = false; o.mended = true; o.snaps = S.filter(q => q.v > best - 500).map(q => q.s); } return o;
+}
 const TRACK_COST = 0.4; // upkeep for each metre of coaster track, per day
 const HELP = 1500; // a relaxed park is lifted back to this much cash
 export const BOX = 1.3; // half width kept clear around track
@@ -39,7 +49,7 @@ export class Park {
   nextStar(cat) { return Object.values(ITEMS).filter(t => t.cat === cat && t.star && !this.can(t.id)).sort((a, b) => a.star - b.star)[0]; }
   nextStick() { return Object.values(ITEMS).filter(t => t.stick && !this.can(t.id)).sort((a, b) => a.stick - b.stick)[0]; }
   has(type) { return this.list.some(b => b.type === type && b.ent); }
-  pay(v, key, b) { this.cash += v; this.today[key] += v; if (key !== 'build' && key !== 'goals') this.flow += v; if (b) { if (v > 0) b.today.in += v; else if (key !== 'build') b.today.out -= v; } }
+  pay(v, key, b) { if (!Number.isFinite(v)) { this.odd = `${key} ${b ? b.type : ''}`; return; } /* one bad number would spoil the cash for good */ this.cash += v; this.today[key] += v; if (key !== 'build' && key !== 'goals') this.flow += v; if (b) { if (v > 0) b.today.in += v; else if (key !== 'build') b.today.out -= v; } }
 
   // ---------- Building ----------
   size(type, rot) { const t = ITEMS[type]; return rot & 1 ? [t.d, t.w] : [t.w, t.d]; }
@@ -262,7 +272,7 @@ export class Park {
   upgrade(b) { // '' when done, or why not
     if (b.lv >= TOP) return 'This is already the best there is'; if (b.type === 'coaster' && !b.open) return 'Finish the track first'; const c = this.upgradeCost(b); if (this.cash < c) return `You need ${money(c)}`;
     const was = b.it.cat === 'ride' ? this.worth(b) : this.fair(b); this.pay(-c, 'build'); b.up += c; b.lv++; b.age = 0; b.wear = 0; b.broken = false; b.fix = 0; this.flags.ups = (this.flags.ups || 0) + 1; this.thingV++;
-    if (b.price) b.price = clamp(Math.round(b.price * (b.it.cat === 'ride' ? this.worth(b) : this.fair(b)) / was), b.price, 30); return '';
+    if (b.price && was) b.price = clamp(Math.round(b.price * (b.it.cat === 'ride' ? this.worth(b) : this.fair(b)) / was), b.price, 30); return '';
   }
   borrow() { if (this.loan >= LOAN_MAX) return false; this.loan += LOAN_STEP; this.cash += LOAN_STEP; return true; }
   repay() { const v = Math.min(LOAN_STEP, this.loan); if (v <= 0 || this.cash < v) return false; this.loan -= v; this.cash -= v; return true; }
@@ -278,7 +288,7 @@ export class Park {
   }
   think(g, text, icon, always) { g.thought = text; g.icon = icon; g.show = always || this.R() < 0.6 ? 4 : 0; }
   mood(g, v) { g.happy = clamp(g.happy + v, 0, 100); }
-  spend(g, b, v, key) { g.cash -= v; g.spent += v; this.pay(v, key, b); if (v > 0) this.events.push({ kind: 'cash', x: g.x, z: g.z, v }); }
+  spend(g, b, v, key) { if (!Number.isFinite(v)) { this.odd = `${key} ${b ? b.type : ''}`; return; } g.cash -= v; g.spent += v; this.pay(v, key, b); if (v > 0) this.events.push({ kind: 'cash', x: g.x, z: g.z, v }); }
   release(g, b) { // back onto the path outside
     if (g.state === 'gone') return; const e = b.ent; g.state = 'walk'; g.dest = 0; g.wander = 2; g.v = 1;
     if (e) { g.from = g.to = e.i; g.x = e.x; g.z = e.z; } else { const i = this.nearPath(g.x, g.z); g.from = g.to = i; } g.t = 1; g.fx = g.x; g.fz = g.z;
@@ -436,6 +446,7 @@ export class Park {
     if (!small) o.snaps = this.snaps; return o;
   }
   static load(o) {
+    mend(o);
     if (!o || o.ver !== 1 && o.ver !== 2) throw new Error('unknown save'); const [ow, , ocx, ocz] = o.ver === 1 ? OLD : o.grid, sx = CX - ocx, sz = CZ - ocz, at = i => idx(i % ow + sx, (i / ow | 0) + sz); if (sx || sz) o = { ...o, paths: o.paths.map(at), things: o.things.map(([t, x, z, ...r]) => [t, x + sx, z + sz, ...r]), litter: o.litter.map(([x, z, i]) => [x, z, at(i)]) }; const p = new Park((o.seed + o.day * 7919) >>> 0, true), un = a => { const r = []; for (let i = 0; i < a.length; i += 6) r.push({ x: a[i] / 100, y: a[i + 1] / 100, z: a[i + 2] / 100, w: a[i + 3] / 1000, p: a[i + 4] / 1000, k: 0, ...(a[i + 5] & 1 ? { loop: true } : {}), ...(a[i + 5] & 2 ? { old: true } : {}) }); return r; };
     Object.assign(p, { seed: o.seed, cash: o.cash, loan: o.loan, day: o.day, clock: o.clock, time: o.time, entry: o.entry, rating: o.rating, happy: o.happy, goals: o.goals, flags: o.flags, weather: o.weather, wt: o.wt, red: o.red, closed: !!o.closed, maxGuests: o.max, today: { ...books(), ...o.today }, past: o.past.map(b => ({ ...books(), ...b })), snaps: o.snaps || [] });
     for (const i of o.paths) p.grid[i] = PATH;

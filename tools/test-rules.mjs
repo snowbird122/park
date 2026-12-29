@@ -1,5 +1,5 @@
 // Fast checks of the game rules, with no screen: track drawing, building, saving, money.
-import fs from 'fs'; import { Park, rng } from '../js/sim.js'; import { demoPark } from '../js/demo.js'; import { WANTS, addAsk, accept, askDone } from '../js/asks.js'; import { ITEMS, GATE, GW, GH, CX, CZ, OLD, OX, OZ, wx, wz } from '../js/data.js'; import { connect, Track, extend, loop, flip, LOW } from '../js/track.js';
+import fs from 'fs'; import { Park, rng, mend } from '../js/sim.js'; import { demoPark } from '../js/demo.js'; import { WANTS, addAsk, accept, askDone } from '../js/asks.js'; import { ITEMS, GATE, GW, GH, CX, CZ, OLD, OX, OZ, wx, wz } from '../js/data.js'; import { connect, Track, extend, loop, flip, LOW } from '../js/track.js';
 let bad = 0; const ok = (n, c, i = '') => { console.log((c ? 'ok   ' : 'FAIL ') + n, i); if (!c) bad++; };
 const rich = s => { const p = new Park(s); p.cash = 1e6; return p; };
 // Random coasters: draw at random, close, check shape
@@ -109,5 +109,16 @@ const rich = s => { const p = new Park(s); p.cash = 1e6; return p; };
 { // colors and names stay
   const p = demoPark(60), a = p.list.find(b => b.type === 'carousel'), c = p.list.find(b => b.type === 'burgers'), o = p.list.find(b => b.type === 'coaster'); a.paint = 3; c.paint = 10; a.name = 'Royal Carousel'; c.name = 'Bob'; if (o) o.paint = 7; const q = Park.load(JSON.parse(JSON.stringify(p.save()))), f = b => q.list.find(x => x.type === b.type && x.cx === b.cx && x.cz === b.cz);
   ok('colors and names are saved', f(a).paint === 3 && f(c).paint === 10 && f(a).name === 'Royal Carousel' && f(c).name === 'Bob' && (!o || f(o).paint === 7)); const s = JSON.parse(JSON.stringify(p.save())); for (const t of s.things) for (const e of t) if (e && typeof e === 'object' && e.c) e.c = 99; ok('a strange color does no harm', Park.load(s).list.every(b => !(b.paint > 10)));
+}
+{ // the money is always a number (a price on the restrooms and then an upgrade once broke it)
+  const p = demoPark(200); p.cash = 1e6; let odd = ''; for (const b of p.list.filter(b => b.q)) for (const price of [0, 1, b.it.price, 30]) { b.lv = 0; b.price = price; for (let i = 0; i < 3; i++) p.upgrade(b); if (!Number.isFinite(b.price) || b.price < price) odd += ` ${b.type} ${price}`; } ok('an upgrade keeps every price a number', !odd, odd);
+  const c = p.cash; p.pay(NaN, 'shops', p.list.find(b => b.q)); p.pay(undefined, 'jobs'); ok('a bad amount never touches the cash', p.cash === c && Number.isFinite(p.today.shops) && Number.isFinite(p.today.jobs) && !!p.odd);
+  // saves from the broken version. `real` is what the cash should have been.
+  const json = o => JSON.parse(JSON.stringify(o)), run = (q, days) => { const d = q.day + days, t = q.clock; while (q.day < d || q.clock < t) q.update(0.1); };
+  const hurt = after => { const q = demoPark(200); q.cash = 4000; let real = 0; q.pay = function (v, k, b) { real += v; Park.prototype.pay.call(this, v, k, b); }; run(q, 4); q.borrow(); q.clock = 40; run(q, 0.4); real += 4000; q.cash = NaN; q.today.shops = NaN; const r = q.list.find(b => b.type === 'toilets'); r.price = NaN; r.today.in = NaN; if (after) run(q, after); return { o: json(q.save()), real }; };
+  for (const after of [0, 1, 5]) { const { o, real } = hurt(after), step = 5000, was = o.cash, snap = o.snaps[o.snaps.length - 1].cash; const q = Park.load(o), low = Math.max(snap, real); ok(`broken save, ${after} days on: a real balance again`, was === null && Number.isFinite(q.cash) && q.cash >= snap && Math.abs(q.cash - low) < 9000 && !q.red && !q.closed, `${Math.round(q.cash)} real ${Math.round(real)} last morning ${snap}`); run(q, 1); ok('and it runs on', Number.isFinite(q.cash) && !q.odd && q.list.every(b => !b.q || Number.isFinite(b.price))); const again = json(q.save()), k = again.cash; mend(again); ok('mended only once', again.cash === k && !again.mended); }
+  { const { o } = hurt(0), snap = o.snaps[o.snaps.length - 1].cash; o.cash = 0; o.today.shops = 12; o.red = 5; const q = Park.load(o); ok('opened by the old version first: still put right', q.cash >= snap * 0.8 && q.cash > 3000 && !q.red, `${q.cash} last morning ${snap}`); }
+  { const { o } = hurt(1); o.snaps = []; ok('no go-back points: still a real balance', Park.load(o).cash > 0); }
+  { const q = demoPark(200); q.cash = 4000; run(q, 6); q.repay(); q.borrow(); q.borrow(); run(q, 1); const o = json(q.save()), a = JSON.stringify(o); mend(o); ok('a healthy save is left alone', JSON.stringify(o) === a); const h = json(o); h.things.find(t => t[0] === 'toilets')[5].p = null; mend(h); ok('only the price was hurt: same cash', Math.abs(h.cash - o.cash) < 2, `${h.cash} ${o.cash}`); }
 }
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); process.exit(bad ? 1 : 0);

@@ -1,7 +1,7 @@
 // Puts it all together: the picture, the cameras, joining in, the main loop, and the speed test.
 import * as THREE from '../lib/three.module.js';
 import { ITEMS } from './data.js';
-import { profit, Park, money } from './sim.js';
+import { profit, Park, money, mend } from './sim.js';
 import { View, pairOf } from './view.js';
 import { newFrame } from './rails.js';
 import { whole, painted, Builder } from './models.js';
@@ -45,8 +45,8 @@ const G = {
   pause(v) { this.paused = v; this.toast(v ? 'The clock has stopped. You can still build' : 'The clock is going again', 'info'); },
   saved() { return this.savedO; },
   save(loud) { if (this.scene !== 'play' || this.test || this.p.closed) return; const ok = savePark(this.p); this.savedAt = ok ? performance.now() : 0; this.saveT = 0; if (loud || !ok) this.toast(ok ? 'Saved' : 'Could not save on this Xbox profile', ok ? 'good' : 'bad'); },
-  begin(o, snaps, easy) { let p; try { p = o ? Park.load(o) : new Park(Math.random() * 1e9 | 0); if (easy) p.flags.easy = 1; if (snaps) p.snaps = snaps; } catch (e) { this.toast('That park could not be opened', 'bad'); return; } this.p = p; view.setPark(p); for (const q of this.players) q.fresh(); this.scene = 'play'; this.paused = false; this.ui.middle(null); this.ui.toasts.length = 0; for (const c of cams) c.fresh = true; this.save(); if (p.closed) return this.ui.middle('over'); if (!o) { this.toast('Welcome to your new park! Press X to build your first ride', 'goal'); } },
-  toTitle() { this.save(); this.calm(); this.scene = 'title'; this.savedO = store.json('save'); this.ui.middle('start'); },
+  begin(o, snaps, easy) { let p; try { p = o ? Park.load(o) : new Park(Math.random() * 1e9 | 0); if (easy) p.flags.easy = 1; if (snaps) p.snaps = snaps; } catch (e) { this.toast('That park could not be opened', 'bad'); return; } this.p = p; view.setPark(p); for (const q of this.players) q.fresh(); this.scene = 'play'; this.paused = false; this.ui.middle(null); this.ui.toasts.length = 0; for (const c of cams) c.fresh = true; this.save(); if (p.closed) return this.ui.middle('over'); if (o && o.mended) { o.mended = false; this.toast(`We fixed the money! You have ${money(p.cash)}`, 'goal'); } if (!o) { this.toast('Welcome to your new park! Press X to build your first ride', 'goal'); } },
+  toTitle() { this.save(); this.calm(); this.scene = 'title'; this.savedO = mend(store.json('save')); this.ui.middle('start'); },
   calm() { for (const q of this.players) { q.off(); q.panel = null; q.mode = 'walk'; q.y = 0; } },
   async sendPark() { this.save(); this.ui.middle('busy', { text: 'Sending your park…' }); let code = ''; try { code = await sendPark(JSON.stringify(this.p.save())); } catch (e) { } this.ui.middle('sent', { code }); },
   async bring(code) { let msg = 'No park was found for that code. Check each letter.'; try { const raw = await bringPark(code); if (raw) { const o = JSON.parse(raw); Park.load(o); this.begin(o); return; } } catch (e) { msg = 'That did not work. Check the internet and try again.'; } this.ui.middle('code', { code: '', msg }); },
@@ -55,7 +55,7 @@ const G = {
 view.night.on = G.night; view.night.boom = (what, kind) => { if (G.scene === 'play') sound.play(what === 'launch' ? what : kind === 'heart' ? 'heart' : 'burst'); };
 G.ui = new UI(G); G.players = [new Player(G, 0), new Player(G, 1)];
 G.players.forEach((q, i) => { const l = store.json('look' + i); if (l) { Object.assign(q.look, l); try { view.builders[i].dress(q.look); } catch (e) { } } }); { const s = store.json('sound'); if (s) sound.set(s[0], s[1]); }
-G.savedO = store.json('save'); if (G.savedO && G.savedO.ver === 1 && !store.get('small')) store.set('small', store.get('save')); // keep one copy from before the park grew
+G.savedO = mend(store.json('save')); if (G.savedO && G.savedO.ver === 1 && !store.get('small')) store.set('small', store.get('save')); // keep one copy from before the park grew
 function backdrop() { try { return G.savedO && !G.savedO.closed ? Park.load(G.savedO) : demoPark(220); } catch (e) { G.savedO = null; return demoPark(220); } }
 
 // ---------- Joining and buttons ----------
