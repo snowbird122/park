@@ -19,6 +19,10 @@ const canvas = $('view'), renderer = new THREE.WebGLRenderer({ canvas, antialias
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.info.autoReset = false; renderer.setPixelRatio(1);
 const LEVELS = [1, 0.9, 0.8, 0.7]; let W = 0, H = 0, level = 0, portrait, snapAt;
 function resize() { const vw = innerWidth, vh = innerHeight; H = Math.max(360, Math.round(Math.min(1080, vh * Math.min(devicePixelRatio || 1, 2)) * LEVELS[level])); W = Math.max(320, Math.round(H * vw / Math.max(1, vh))); renderer.setSize(W, H, false); }
+{ // if the browser magnifies the page, shrink the page by the same amount so the whole park still fits the screen
+  const vv = window.visualViewport, fit = () => { const s = vv.scale || 1; document.body.style.transformOrigin = '0 0'; document.body.style.transform = s > 1.01 ? `translate(${vv.offsetLeft}px,${vv.offsetTop}px) scale(${1 / s})` : ''; };
+  if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
+}
 const later = []; // pictures asked for by a menu: taken at the start of the next frame, in a corner that is then drawn over
 (function photos() { // menu pictures, taken with the same models as the game
   const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 4 / 3, 0.1, 400), mat = new THREE.MeshLambertMaterial({ vertexColors: true }), sun = new THREE.DirectionalLight(0xfff0d2, 2.6); s.background = new THREE.Color(0xd9f0ff); sun.position.set(-3, 6, 5); s.add(sun, new THREE.HemisphereLight(0xffffff, 0xa8d08a, 1.9)); renderer.setSize(240, 180, false); renderer.setScissorTest(false); renderer.setViewport(0, 0, 240, 180);
@@ -70,6 +74,17 @@ function buttons(dt) {
 
 // ---------- Cameras ----------
 const cams = [0, 1].map(() => ({ cam: new THREE.PerspectiveCamera(38, 1, 0.4, 1100), pos: V3(0, 30, 60), at: V3(), up: V3(0, 1, 0), fov: 38, fresh: true, kind: '', t: 0, x: 0, z: 0 })), T = { pos: V3(), at: V3(), up: V3(0, 1, 0), fov: 38, k: 8 }, q1 = V3(), q2 = V3(), q3 = V3(); let split = false, zoom = 32;
+// How far back each player likes the walking view. While both share one view they share one zoom, and it is remembered.
+const NEAR = 24, FAR = 92, ZOOMS = [['Close', 24], ['Normal', 32], ['Far', 52], ['Very far', 88]];
+G.players.forEach((q, i) => { const v = +store.get('far' + i); q.far = v >= NEAR && v <= FAR ? v : 32; });
+const base = () => Math.max(...G.players.filter(q => q.joined).map(q => q.far));
+G.setZoom = (q, v) => { v = Math.max(NEAR, Math.min(FAR, v)); for (const o of split ? [q] : G.players) { o.far = v; store.set('far' + o.n, Math.round(v)); } };
+G.zoomName = q => ZOOMS.reduce((a, b) => Math.abs(b[1] - q.far) < Math.abs(a[1] - q.far) ? b : a)[0];
+G.nextZoom = q => { const n = G.zoomName(q), i = ZOOMS.findIndex(z => z[0] === n), v = ZOOMS[(i + 1) % ZOOMS.length][1]; q.far = v; store.set('far' + q.n, v); const o = q.mate; if (o && !o.panel) { o.far = v; store.set('far' + o.n, v); } };
+function zooming(dt) {
+  for (const q of G.players) if (q.joined && q.d && q.d.z && !q.panel && !G.ui.mid && /^(walk|place|wait|draw)$/.test(q.mode)) { G.setZoom(q, (split ? q.far : base()) * Math.exp(q.d.z * dt * 1.3)); if (!G.zoomed) { G.zoomed = true; store.set('zoomed', '1'); } }
+}
+G.zoomed = !!store.get('zoomed');
 function walkCam(x, z, dist, side = 0) { T.up.set(0, 1, 0); T.fov = 38; T.k = 9; T.pos.set(x - side * dist, dist * 0.72, z + dist * 0.78); T.at.set(x - side * dist, 0.8, z - dist * 0.05); }
 function drawCam(q, side) { const h = G.p.head(q.b, q.end), c = Math.cos(h.w), s = Math.sin(h.w); T.up.set(0, 1, 0); T.fov = 52; T.k = 4.5; const l = Math.min(1, q.b[q.end].length / 26), back = l * 19 - 3, off = 21 - l * 13, up = 14 - l, on = 5 - l * 4; T.pos.set(h.x - s * back - c * off, h.y + up, h.z - c * back + s * off); T.at.set(h.x + s * (on - 2), h.y - 1.5 + Math.sin(h.p) * 3, h.z + c * (on - 2)); T.pos.y = Math.max(5, T.pos.y); }
 function rideCam(q) {
@@ -86,7 +101,7 @@ function aim(i, kind, aspect, dt) { // eases camera i towards T
 }
 function skyCam(s, aspect) { T.up.set(0, 1, 0); T.fov = aspect > 1.3 ? 50 : 64; T.k = 3; T.pos.set(s.x, 7, s.z + 27); T.at.set(s.x, 19.5, s.z - 12); } // low down, looking up at the fireworks
 function solo(i, q, aspect, dt, full) { // player q's own view on camera i
-  let kind = q.mode; const side = full && q.panel ? 0.33 : 0; c0hide[i] = -1; if (q.mode === 'draw') drawCam(q, side); else if (q.mode === 'boom' && G.p.show) skyCam(G.p.show, aspect); else if (q.mode === 'ride' && q.ride) { const m = rideCam(q); kind += m; if (m === 1) c0hide[i] = q.n; } else { const big = q.mode === 'place' && ITEMS[q.tool] ? Math.max(0, ITEMS[q.tool].h - 6) * 0.7 : 0, b = q.panel && q.panel.b, f = q.frame; if (b && f) { const d = full ? Math.max(44, f.r * 2.3 + f.h * 0.7 + 14) : Math.max(50, f.r * 3.7 + 12); walkCam(f.x, f.z + (full ? 0 : d * 0.24), d, full ? 0.33 : 0); T.at.y = full ? f.h * 0.25 : 0; T.k = 3; } else if (b && G.p.things.has(b.id)) { walkCam(b.x, b.z, 30 + b.it.h * 0.9 + b.w, full ? 0.33 : 0); T.at.y = b.it.h * 0.3; T.pos.y += b.it.h * 0.3; T.k = 5; } else walkCam(q.x, q.z, 32 + big, side); kind = b ? 'look' : 'walk'; } aim(i, kind, aspect, dt);
+  let kind = q.mode; const side = full && q.panel ? 0.33 : 0; c0hide[i] = -1; if (q.mode === 'draw') { drawCam(q, side); T.pos.sub(T.at).multiplyScalar(Math.max(0.75, q.far / 32)).add(T.at); } else if (q.mode === 'boom' && G.p.show) skyCam(G.p.show, aspect); else if (q.mode === 'ride' && q.ride) { const m = rideCam(q); kind += m; if (m === 1) c0hide[i] = q.n; } else { const big = q.mode === 'place' && ITEMS[q.tool] ? Math.max(0, ITEMS[q.tool].h - 6) * 0.7 : 0, b = q.panel && q.panel.b, f = q.frame; if (b && f) { const d = full ? Math.max(44, f.r * 2.3 + f.h * 0.7 + 14) : Math.max(50, f.r * 3.7 + 12); walkCam(f.x, f.z + (full ? 0 : d * 0.24), d, full ? 0.33 : 0); T.at.y = full ? f.h * 0.25 : 0; T.k = 3; } else if (b && G.p.things.has(b.id)) { walkCam(b.x, b.z, 30 + b.it.h * 0.9 + b.w, full ? 0.33 : 0); T.at.y = b.it.h * 0.3; T.pos.y += b.it.h * 0.3; T.k = 5; } else walkCam(q.x, q.z, q.far + big, side); kind = b ? 'look' : 'walk'; } aim(i, kind, aspect, dt);
 }
 const c0hide = [-1, -1];
 function render(dt) {
@@ -95,10 +110,10 @@ function render(dt) {
   else if (G.scene === 'title' || t || !js.length) { const a = G.time * 0.05; T.up.set(0, 1, 0); T.fov = 42; T.k = 3; T.pos.set(Math.sin(a) * 74, 34, 6 + Math.cos(a) * 74); T.at.set(0, 5, 4); aim(0, 'title', full, dt); }
   else if (js.length === 1) solo(0, js[0], full, dt, true);
   else {
-    const [p, q] = js, same = p.mode === 'ride' && q.mode === 'ride' && p.ride === q.ride || p.mode === 'boom' && q.mode === 'boom', own = o => o.panel || o.mode === 'draw' || o.mode === 'ride' || o.mode === 'boom', sep = Math.max(Math.abs(p.x - q.x), Math.abs(p.z - q.z) * 1.7);
-    if (same) solo(0, p, full, dt, true); else if (own(p) || own(q)) two = true; else if (split ? sep > 40 : sep > 47) two = true;
-    else { zoom += (Math.max(32, 21 + sep * 0.9) - zoom) * Math.min(1, dt * 4); const big = Math.max(...js.map(o => o.mode === 'place' && ITEMS[o.tool] ? Math.max(0, ITEMS[o.tool].h - 6) * 0.6 : 0)); walkCam((p.x + q.x) / 2, (p.z + q.z) / 2, zoom + big); aim(0, 'walk', full, dt); }
-    if (two) { if (!split) { const [a, b] = cams; b.pos.copy(a.pos); b.at.copy(a.at); b.up.copy(a.up); b.fov = a.fov; b.fresh = false; b.kind = ''; } solo(0, p, full / 2, dt); solo(1, q, full / 2, dt); zoom = 58; }
+    const [p, q] = js, same = p.mode === 'ride' && q.mode === 'ride' && p.ride === q.ride || p.mode === 'boom' && q.mode === 'boom', own = o => o.panel || o.mode === 'draw' || o.mode === 'ride' || o.mode === 'boom', sep = Math.max(Math.abs(p.x - q.x), Math.abs(p.z - q.z) * 1.7), near = base(), lim = Math.max(47, (near - 21) / 0.9);
+    if (same) solo(0, p, full, dt, true); else if (own(p) || own(q)) two = true; else if (split ? sep > lim - 7 : sep > lim) two = true;
+    else { zoom += (Math.max(near, 21 + sep * 0.9) - zoom) * Math.min(1, dt * 4); const big = Math.max(...js.map(o => o.mode === 'place' && ITEMS[o.tool] ? Math.max(0, ITEMS[o.tool].h - 6) * 0.6 : 0)); walkCam((p.x + q.x) / 2, (p.z + q.z) / 2, zoom + big); aim(0, 'walk', full, dt); }
+    if (two) { if (!split) { const [a, b] = cams; b.pos.copy(a.pos); b.at.copy(a.at); b.up.copy(a.up); b.fov = a.fov; b.fresh = false; b.kind = ''; } solo(0, p, full / 2, dt); solo(1, q, full / 2, dt); zoom = Math.max(58, near); }
   }
   if (!t || t.done) split = two; $('bar').style.display = split ? 'block' : 'none'; document.body.classList.toggle('split', split);
   view.shade((split ? cams : cams.slice(0, 1)).map(c => { const y = Math.max(8, c.pos.y), dx = c.at.x - c.pos.x, dz = c.at.z - c.pos.z, l = Math.hypot(dx, dz) || 1; return y > 60 ? [c.at.x, c.at.z] : [c.at.x + dx / l * 22, c.at.z + dz / l * 22]; }));
@@ -127,7 +142,7 @@ function events() {
   } E.length = 0;
 }
 function update(dt) {
-  G.time += dt; if (coinT > 0) coinT -= dt; buttons(dt); const p = G.p, live = G.scene === 'play' && !G.test;
+  G.time += dt; if (coinT > 0) coinT -= dt; buttons(dt); zooming(dt); const p = G.p, live = G.scene === 'play' && !G.test;
   if (live && !G.ui.mid) for (const q of G.players) if (q.joined) q.update(dt); if (!(live && (G.paused || G.ui.mid || G.players.every(q => !q.joined || q.away > 1)))) p.update(dt); if (G.p !== p) return;
   events(); view.update(dt, performance.now()); for (const q of G.players) if (live) q.show(dt); else { view.builders[q.n].g.visible = false; view.arrow(q.n, false); view.ghost(q.n, null); view.outline(q.n, null); view.ring(q.n, null); }
   if (p.red && live && p.red !== lastRed && (p.red % 30 === 0 || p.red <= 5)) sound.play('alarm'); lastRed = p.red;
